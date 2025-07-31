@@ -6,6 +6,10 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     MVEParser parser(argv[1]);
+    if (!parser.isOpen()) {
+        std::cerr << "Failed to open file: " << argv[1] << std::endl;
+        return 1;
+    }
     if (!parser.parseHeader()) {
         std::cerr << "Invalid header" << std::endl;
         return 1;

@@ -9,11 +9,11 @@
 #include <array>
 #include <string>
 
-// Helper function declarations
-uint16_t readU16(std::ifstream& file);
-uint8_t readU8(std::ifstream& file);
-uint32_t readU32(std::ifstream& file);
-std::vector<uint8_t> readBytes(std::ifstream& file, size_t count);
+// Helper function declarations (now return optional for failure handling)
+std::optional<uint16_t> readU16(std::ifstream& file);
+std::optional<uint8_t> readU8(std::ifstream& file);
+std::optional<uint32_t> readU32(std::ifstream& file);
+std::optional<std::vector<uint8_t>> readBytes(std::ifstream& file, size_t count);
 
 class MVEParser {
 private:
@@ -53,6 +53,7 @@ private:
 
 public:
     MVEParser(const std::string& filename);
+    bool isOpen() const;
     bool parseHeader();
     void parseChunks();
     bool processChunkInitializeAudio(const std::vector<uint8_t>& data);

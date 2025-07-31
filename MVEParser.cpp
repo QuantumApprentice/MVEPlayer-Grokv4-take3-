@@ -1,31 +1,99 @@
 #include "MVEParser.h"
 
-// Helper function definitions
-uint16_t readU16(std::ifstream& file) {
+// Helper function definitions (updated to return optional)
+std::optional<uint16_t> readU16(std::ifstream& file) {
     uint16_t val;
     file.read(reinterpret_cast<char*>(&val), sizeof(val));
+    if (file.gcount() != sizeof(val)) return std::nullopt;
     return val;
 }
 
-uint8_t readU8(std::ifstream& file) {
+std::optional<uint8_t> readU8(std::ifstream& file) {
     uint8_t val;
     file.read(reinterpret_cast<char*>(&val), sizeof(val));
+    if (file.gcount() != sizeof(val)) return std::nullopt;
     return val;
 }
 
-uint32_t readU32(std::ifstream& file) {
+std::optional<uint32_t> readU32(std::ifstream& file) {
     uint32_t val;
     file.read(reinterpret_cast<char*>(&val), sizeof(val));
+    if (file.gcount() != sizeof(val)) return std::nullopt;
     return val;
 }
 
-std::vector<uint8_t> readBytes(std::ifstream& file, size_t count) {
+std::optional<std::vector<uint8_t>> readBytes(std::ifstream& file, size_t count) {
     std::vector<uint8_t> data(count);
     file.read(reinterpret_cast<char*>(data.data()), count);
+    if (file.gcount() != static_cast<std::streamsize>(count)) return std::nullopt;
     return data;
 }
 
 MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::binary) {}
+
+bool MVEParser::isOpen() const {
+    return file.is_open();
+}
+
+bool MVEParser::parseHeader() {
+    if (!file.is_open()) return false;
+
+    std::string magic(20, '\0');
+    file.read(&magic[0], 20);
+    if (file.gcount() != 20) return false;
+    if (magic != "Interplay MVE File\x1A\0") return false;
+
+    auto ver1 = readU16(file);
+    if (!ver1) return false;
+    auto ver2 = readU16(file);
+    if (!ver2) return false;
+    auto ver3 = readU16(file);
+    if (!ver3) return false;
+
+    if (*ver1 != 0x1A || *ver2 != 0x100 || *ver3 != 0x1133) return false;
+
+    std::cout << "Header valid" << std::endl;
+    return true;
+}
+
+void MVEParser::parseChunks() {
+    while (true) {
+        auto optChunkLen = readU16(file);
+        if (!optChunkLen) break;
+        uint16_t chunkLen = *optChunkLen;
+
+        auto optChunkType = readU16(file);
+        if (!optChunkType) {
+            std::cerr << "Failed to read chunk type" << std::endl;
+            return;
+        }
+        uint16_t chunkType = *optChunkType;
+
+        auto optChunkData = readBytes(file, chunkLen);
+        if (!optChunkData) {
+            std::cerr << "Incomplete chunk" << std::endl;
+            return;
+        }
+        std::vector<uint8_t> chunkData = std::move(*optChunkData);
+
+        bool success = false;
+        switch (chunkType) {
+            case 0x0000: success = processChunkInitializeAudio(chunkData); break;
+            case 0x0001: success = processChunkAudioOnly(chunkData); break;
+            case 0x0002: success = processChunkInitializeVideo(chunkData); break;
+            case 0x0003: success = processChunkVideo(chunkData); break;
+            case 0x0004: success = processChunkShutdown(chunkData); break;
+            case 0x0005: success = processChunkEnd(chunkData); break;
+            default:
+                std::cerr << "Unknown chunk type: 0x" << std::hex << chunkType << std::endl;
+                continue;
+        }
+        if (!success) {
+            std::cerr << "Failed processing chunk 0x" << std::hex << chunkType << std::endl;
+            return;
+        }
+    }
+}
 
 bool MVEParser::processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t version, const std::vector<uint8_t>& opcodeData) {
     switch (opcodeType) {
@@ -269,47 +337,6 @@ bool MVEParser::processChunkData(const std::vector<uint8_t>& chunkData) {
         offset += opLen;
     }
     return true;
-}
-
-bool MVEParser::parseHeader() {
-    std::string magic(20, '\0');
-    file.read(magic.data(), 20);
-    if (magic != "Interplay MVE File\x1A\0") return false;
-    uint16_t ver1 = readU16(file);
-    uint16_t ver2 = readU16(file);
-    uint16_t ver3 = readU16(file);
-    if (ver1 != 0x1A || ver2 != 0x100 || ver3 != 0x1133) return false;
-    std::cout << "Header valid" << std::endl;
-    return true;
-}
-
-void MVEParser::parseChunks() {
-    while (file.good()) {
-        uint16_t chunkLen = readU16(file);
-        if (!file.good()) break;
-        uint16_t chunkType = readU16(file);
-        std::vector<uint8_t> chunkData = readBytes(file, chunkLen);
-        if (chunkData.size() != chunkLen) {
-            std::cerr << "Incomplete chunk" << std::endl;
-            return;
-        }
-        bool success = false;
-        switch (chunkType) {
-            case 0x0000: success = processChunkInitializeAudio(chunkData); break;
-            case 0x0001: success = processChunkAudioOnly(chunkData); break;
-            case 0x0002: success = processChunkInitializeVideo(chunkData); break;
-            case 0x0003: success = processChunkVideo(chunkData); break;
-            case 0x0004: success = processChunkShutdown(chunkData); break;
-            case 0x0005: success = processChunkEnd(chunkData); break;
-            default:
-                std::cerr << "Unknown chunk type: 0x" << std::hex << chunkType << std::endl;
-                continue;
-        }
-        if (!success) {
-            std::cerr << "Failed processing chunk 0x" << std::hex << chunkType << std::endl;
-            return;
-        }
-    }
 }
 
 bool MVEParser::processChunkInitializeAudio(const std::vector<uint8_t>& data) {
