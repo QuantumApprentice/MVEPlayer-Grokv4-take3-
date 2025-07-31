@@ -385,12 +385,19 @@ bool MVEParser::handleOpcodeUnknown0E(uint8_t version, const std::vector<uint8_t
 
 bool MVEParser::handleOpcodeSetDecodingMap(uint8_t version, const std::vector<uint8_t>& data) {
     size_t expectedMapSize = (width / 8) * (height / 8) / 2;
-    if (data.size() != expectedMapSize) {
-        std::cerr << "handleOpcodeSetDecodingMap: Expected " << expectedMapSize << " bytes, got " << data.size() << std::endl;
+    if (data.size() < expectedMapSize) {
+        std::cerr << "handleOpcodeSetDecodingMap: Expected at least " << expectedMapSize << " bytes, got " << data.size() << std::endl;
         return false;
     }
-    decodingMap = data;
-    std::cout << "Decoding map set, size: " << data.size() << std::endl;
+    if (data.size() != expectedMapSize) {
+        std::cerr << "handleOpcodeSetDecodingMap: Warning: Expected " << expectedMapSize << " bytes, got " << data.size() << ", truncating to expected size" << std::endl;
+    }
+    decodingMap.assign(data.begin(), data.begin() + std::min(data.size(), expectedMapSize));
+    std::cout << "Decoding map set, size: " << decodingMap.size() << ", first bytes: ";
+    for (size_t i = 0; i < std::min(decodingMap.size(), size_t(8)); ++i) {
+        std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(decodingMap[i]) << " ";
+    }
+    std::cout << std::dec << std::endl;
     return true;
 }
 
@@ -406,8 +413,8 @@ bool MVEParser::handleOpcodeVideoData(uint8_t version, const std::vector<uint8_t
     }
 
     size_t numBlocks = (width / 8) * (height / 8);
-    if (decodingMap.size() != numBlocks / 2) {
-        std::cerr << "handleOpcodeVideoData: Map size " << decodingMap.size() << " does not match expected " << numBlocks / 2 << std::endl;
+    if (decodingMap.size() < numBlocks / 2) {
+        std::cerr << "handleOpcodeVideoData: Map size " << decodingMap.size() << " too small, expected at least " << numBlocks / 2 << std::endl;
         return false;
     }
 
@@ -585,15 +592,12 @@ bool MVEParser::handleOpcodeVideoData(uint8_t version, const std::vector<uint8_t
                     } else {
                         if (dataOffset + 8 > data.size()) return false;
                         uint16_t bits_left[3];
-                        bits_left[0] = *reinterpret_cast<const uint16_t*>(&data[dataOffset]);
-                        bits_left[1] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + 2]);
-                        bits_left[2] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + 4]);
+                        for (int i = 0; i < 3; ++i) bits_left[i] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + i * 2]);
                         dataOffset += 6;
                         uint8_t p2 = data[dataOffset++];
                         uint8_t p3 = data[dataOffset++];
                         uint16_t bits_right[2];
-                        bits_right[0] = *reinterpret_cast<const uint16_t*>(&data[dataOffset]);
-                        bits_right[1] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + 2]);
+                        for (int i = 0; i < 2; ++i) bits_right[i] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + i * 2]);
                         dataOffset += 4;
                         if (p2 <= p3) { // Left/right split
                             for (int j = 0; j < 8; ++j) {
