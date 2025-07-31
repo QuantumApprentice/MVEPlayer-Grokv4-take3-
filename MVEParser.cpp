@@ -155,12 +155,7 @@ bool MVEParser::processChunkData(const std::vector<uint8_t>& chunkData) {
         uint8_t opType = chunkData[offset + 2];
         uint8_t opVer = chunkData[offset + 3];
         std::vector<uint8_t> opData(chunkData.begin() + offset + 4, chunkData.begin() + offset + 4 + dataLen);
-        std::cout << "Processing opcode 0x" << std::hex << static_cast<int>(opType) << ", version " << static_cast<int>(opVer) << ", data length " << dataLen;
-        std::cout << ", data size " << opData.size() << ", data: ";
-        for (auto b : opData) {
-            std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(b) << " ";
-        }
-        std::cout << std::dec << std::endl;
+        std::cout << "Processing opcode 0x" << std::hex << static_cast<int>(opType) << ", version " << static_cast<int>(opVer) << ", data length " << std::dec << dataLen << ", data size " << opData.size() << std::endl;
         if (!processOpcode(dataLen + 4, opType, opVer, opData)) {
             std::cerr << "processChunkData: Failed to process opcode 0x" << std::hex << static_cast<int>(opType) << " at offset " << offset << std::endl;
             return false;
