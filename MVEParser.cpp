@@ -1,0 +1,353 @@
+#include "MVEParser.h"
+
+// Helper function definitions
+uint16_t readU16(std::ifstream& file) {
+    uint16_t val;
+    file.read(reinterpret_cast<char*>(&val), sizeof(val));
+    return val;
+}
+
+uint8_t readU8(std::ifstream& file) {
+    uint8_t val;
+    file.read(reinterpret_cast<char*>(&val), sizeof(val));
+    return val;
+}
+
+uint32_t readU32(std::ifstream& file) {
+    uint32_t val;
+    file.read(reinterpret_cast<char*>(&val), sizeof(val));
+    return val;
+}
+
+std::vector<uint8_t> readBytes(std::ifstream& file, size_t count) {
+    std::vector<uint8_t> data(count);
+    file.read(reinterpret_cast<char*>(data.data()), count);
+    return data;
+}
+
+MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::binary) {}
+
+bool MVEParser::processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t version, const std::vector<uint8_t>& opcodeData) {
+    switch (opcodeType) {
+        case 0x00: return handleOpcodeEndOfStream(version, opcodeData);
+        case 0x01: return handleOpcodeEndOfChunk(version, opcodeData);
+        case 0x02: return handleOpcodeCreateTimer(version, opcodeData);
+        case 0x03: return handleOpcodeInitAudioBuffers(version, opcodeData);
+        case 0x04: return handleOpcodeStartStopAudio(version, opcodeData);
+        case 0x05: return handleOpcodeInitVideoBuffers(version, opcodeData);
+        case 0x06: return handleOpcodeUnknown06(version, opcodeData);
+        case 0x07: return handleOpcodeSendBufferToDisplay(version, opcodeData);
+        case 0x08: return handleOpcodeAudioFrameData(version, opcodeData);
+        case 0x09: return handleOpcodeAudioFrameSilence(version, opcodeData);
+        case 0x0A: return handleOpcodeInitVideoMode(version, opcodeData);
+        case 0x0B: return handleOpcodeCreateGradient(version, opcodeData);
+        case 0x0C: return handleOpcodeSetPalette(version, opcodeData);
+        case 0x0D: return handleOpcodeSetPaletteCompressed(version, opcodeData);
+        case 0x0E: return handleOpcodeUnknown0E(version, opcodeData);
+        case 0x0F: return handleOpcodeSetDecodingMap(version, opcodeData);
+        case 0x10: return handleOpcodeUnknown10(version, opcodeData);
+        case 0x11: return handleOpcodeVideoData(version, opcodeData);
+        case 0x13: return handleOpcodeUnknown13(version, opcodeData);
+        case 0x15: return handleOpcodeUnknown15(version, opcodeData);
+        default:
+            std::cerr << "Unknown opcode: " << static_cast<int>(opcodeType) << std::endl;
+            return false;
+    }
+}
+
+bool MVEParser::handleOpcodeEndOfStream(uint8_t version, const std::vector<uint8_t>& data) {
+    if (!data.empty()) return false;
+    std::cout << "End of stream" << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeEndOfChunk(uint8_t version, const std::vector<uint8_t>& data) {
+    if (!data.empty()) return false;
+    return true;
+}
+
+bool MVEParser::handleOpcodeCreateTimer(uint8_t version, const std::vector<uint8_t>& data) {
+    if (data.size() != 6) return false;
+    timerRate = *reinterpret_cast<const uint32_t*>(data.data());
+    uint16_t subdiv = *reinterpret_cast<const uint16_t*>(data.data() + 4);
+    std::cout << "Timer created: rate=" << timerRate << ", subdiv=" << subdiv << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeInitAudioBuffers(uint8_t version, const std::vector<uint8_t>& data) {
+    if (version == 0) {
+        if (data.size() != 8) return false;
+        uint16_t flags = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+        audioSampleRate = *reinterpret_cast<const uint16_t*>(data.data() + 4);
+        uint16_t bufLen = *reinterpret_cast<const uint16_t*>(data.data() + 6);
+        audioStereo = flags & 1;
+        audio16Bit = flags & 2;
+        audioCompressed = false;
+    } else if (version == 1) {
+        if (data.size() != 10) return false;
+        uint16_t flags = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+        audioSampleRate = *reinterpret_cast<const uint16_t*>(data.data() + 4);
+        uint32_t bufLen = *reinterpret_cast<const uint32_t*>(data.data() + 6);
+        audioStereo = flags & 1;
+        audio16Bit = flags & 2;
+        audioCompressed = flags & 4;
+    } else {
+        return false;
+    }
+    std::cout << "Audio init: rate=" << audioSampleRate << ", stereo=" << audioStereo << ", 16bit=" << audio16Bit << ", compressed=" << audioCompressed << std::endl;
+    audioBuffer.resize(0);
+    return true;
+}
+
+bool MVEParser::handleOpcodeStartStopAudio(uint8_t version, const std::vector<uint8_t>& data) {
+    if (!data.empty()) return false;
+    std::cout << "Audio start/stop" << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<uint8_t>& data) {
+    if (version == 0) {
+        if (data.size() != 4) return false;
+        width = *reinterpret_cast<const uint16_t*>(data.data());
+        height = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+    } else if (version == 1) {
+        if (data.size() != 6) return false;
+        width = *reinterpret_cast<const uint16_t*>(data.data());
+        height = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+    } else if (version == 2) {
+        if (data.size() != 8) return false;
+        width = *reinterpret_cast<const uint16_t*>(data.data());
+        height = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+    } else {
+        return false;
+    }
+    videoBuffer.resize(width * height);
+    prevVideoBuffer.resize(width * height);
+    std::cout << "Video buffers init: " << width << "x" << height << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeUnknown06(uint8_t version, const std::vector<uint8_t>& data) {
+    std::cout << "Unknown opcode 0x06, data size: " << data.size() << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeSendBufferToDisplay(uint8_t version, const std::vector<uint8_t>& data) {
+    uint16_t palStart, palCount;
+    if (version == 0) {
+        if (data.size() != 4) return false;
+        palStart = *reinterpret_cast<const uint16_t*>(data.data());
+        palCount = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+    } else if (version == 1) {
+        if (data.size() != 6) return false;
+        palStart = *reinterpret_cast<const uint16_t*>(data.data());
+        palCount = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+    } else {
+        return false;
+    }
+    std::swap(videoBuffer, prevVideoBuffer);
+    std::cout << "Send to display: palette " << palStart << "-" << (palStart + palCount - 1) << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeAudioFrameData(uint8_t version, const std::vector<uint8_t>& data) {
+    if (data.size() < 6) return false;
+    uint16_t seqIndex = *reinterpret_cast<const uint16_t*>(data.data());
+    uint16_t streamMask = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+    uint16_t streamLen = *reinterpret_cast<const uint16_t*>(data.data() + 4);
+    const uint8_t* audioData = data.data() + 6;
+    size_t audioSize = data.size() - 6;
+    if (!audioCompressed) {
+        audioBuffer.insert(audioBuffer.end(), audioData, audioData + audioSize);
+    } else {
+        std::cout << "Compressed audio decompression stubbed, size: " << audioSize << std::endl;
+    }
+    std::cout << "Audio data: seq=" << seqIndex << ", mask=0x" << std::hex << streamMask << ", len=" << streamLen << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeAudioFrameSilence(uint8_t version, const std::vector<uint8_t>& data) {
+    if (data.size() != 6) return false;
+    uint16_t seqIndex = *reinterpret_cast<const uint16_t*>(data.data());
+    uint16_t streamMask = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+    uint16_t streamLen = *reinterpret_cast<const uint16_t*>(data.data() + 4);
+    size_t sampleSize = (audio16Bit ? 2 : 1) * (audioStereo ? 2 : 1);
+    audioBuffer.insert(audioBuffer.end(), streamLen * sampleSize, 0);
+    std::cout << "Audio silence: seq=" << seqIndex << ", mask=0x" << std::hex << streamMask << ", len=" << streamLen << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeInitVideoMode(uint8_t version, const std::vector<uint8_t>& data) {
+    if (data.size() != 6) return false;
+    uint16_t xRes = *reinterpret_cast<const uint16_t*>(data.data());
+    uint16_t yRes = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+    std::cout << "Video mode: " << xRes << "x" << yRes << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeCreateGradient(uint8_t version, const std::vector<uint8_t>& data) {
+    if (data.size() != 6) return false;
+    uint8_t baseRB = data[0], numR_RB = data[1], numB_RB = data[2];
+    uint8_t baseRG = data[3], numR_RG = data[4], numG_RG = data[5];
+    std::cout << "Gradient create: RB base=" << static_cast<int>(baseRB) << ", RG base=" << static_cast<int>(baseRG) << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeSetPalette(uint8_t version, const std::vector<uint8_t>& data) {
+    if (data.size() < 4 || (data.size() - 4) % 3 != 0) return false;
+    uint16_t palStart = *reinterpret_cast<const uint16_t*>(data.data());
+    uint16_t palCount = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+    const uint8_t* palData = data.data() + 4;
+    if (palStart + palCount > 256 || (data.size() - 4) != palCount * 3) return false;
+    std::copy(palData, palData + palCount * 3, palette.begin() + palStart * 3);
+    std::cout << "Palette set: start=" << palStart << ", count=" << palCount << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeSetPaletteCompressed(uint8_t version, const std::vector<uint8_t>& data) {
+    size_t offset = 0;
+    for (int group = 0; group < 32; ++group) {
+        if (offset >= data.size()) return false;
+        uint8_t mask = data[offset++];
+        for (int i = 0; i < 8; ++i) {
+            if (mask & (1 << i)) {
+                if (offset + 3 > data.size()) return false;
+                uint16_t idx = group * 8 + i;
+                if (idx >= 256) return false;
+                palette[idx * 3 + 0] = data[offset++];
+                palette[idx * 3 + 1] = data[offset++];
+                palette[idx * 3 + 2] = data[offset++];
+            }
+        }
+    }
+    std::cout << "Compressed palette set" << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeUnknown0E(uint8_t version, const std::vector<uint8_t>& data) {
+    std::cout << "Unknown opcode 0x0E, data size: " << data.size() << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeSetDecodingMap(uint8_t version, const std::vector<uint8_t>& data) {
+    std::cout << "Decoding map set, size: " << data.size() << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeUnknown10(uint8_t version, const std::vector<uint8_t>& data) {
+    std::cout << "Unknown opcode 0x10 (alt video), size: " << data.size() << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeVideoData(uint8_t version, const std::vector<uint8_t>& data) {
+    if (width == 0 || height == 0) return false;
+    std::cout << "Video data, size: " << data.size() << " (stubbed decode)" << std::endl;
+    if (data.size() == width * height) std::copy(data.begin(), data.end(), videoBuffer.begin());
+    return true;
+}
+
+bool MVEParser::handleOpcodeUnknown13(uint8_t version, const std::vector<uint8_t>& data) {
+    if (data.size() != 0x84) std::cerr << "Unexpected size for 0x13: " << data.size() << std::endl;
+    return true;
+}
+
+bool MVEParser::handleOpcodeUnknown15(uint8_t version, const std::vector<uint8_t>& data) {
+    if (data.size() != 4) std::cerr << "Unexpected size for 0x15: " << data.size() << std::endl;
+    return true;
+}
+
+bool MVEParser::processChunkData(const std::vector<uint8_t>& chunkData) {
+    size_t offset = 0;
+    while (offset < chunkData.size()) {
+        if (offset + 4 > chunkData.size()) return false;
+        uint16_t opLen = *reinterpret_cast<const uint16_t*>(chunkData.data() + offset);
+        if (opLen < 2 || offset + opLen > chunkData.size()) return false;
+        uint8_t opType = chunkData[offset + 2];
+        uint8_t opVer = chunkData[offset + 3];
+        std::vector<uint8_t> opData(chunkData.begin() + offset + 4, chunkData.begin() + offset + opLen);
+        if (!processOpcode(opLen, opType, opVer, opData)) return false;
+        offset += opLen;
+    }
+    return true;
+}
+
+bool MVEParser::parseHeader() {
+    std::string magic(20, '\0');
+    file.read(magic.data(), 20);
+    if (magic != "Interplay MVE File\x1A\0") return false;
+    uint16_t ver1 = readU16(file);
+    uint16_t ver2 = readU16(file);
+    uint16_t ver3 = readU16(file);
+    if (ver1 != 0x1A || ver2 != 0x100 || ver3 != 0x1133) return false;
+    std::cout << "Header valid" << std::endl;
+    return true;
+}
+
+void MVEParser::parseChunks() {
+    while (file.good()) {
+        uint16_t chunkLen = readU16(file);
+        if (!file.good()) break;
+        uint16_t chunkType = readU16(file);
+        std::vector<uint8_t> chunkData = readBytes(file, chunkLen);
+        if (chunkData.size() != chunkLen) {
+            std::cerr << "Incomplete chunk" << std::endl;
+            return;
+        }
+        bool success = false;
+        switch (chunkType) {
+            case 0x0000: success = processChunkInitializeAudio(chunkData); break;
+            case 0x0001: success = processChunkAudioOnly(chunkData); break;
+            case 0x0002: success = processChunkInitializeVideo(chunkData); break;
+            case 0x0003: success = processChunkVideo(chunkData); break;
+            case 0x0004: success = processChunkShutdown(chunkData); break;
+            case 0x0005: success = processChunkEnd(chunkData); break;
+            default:
+                std::cerr << "Unknown chunk type: 0x" << std::hex << chunkType << std::endl;
+                continue;
+        }
+        if (!success) {
+            std::cerr << "Failed processing chunk 0x" << std::hex << chunkType << std::endl;
+            return;
+        }
+    }
+}
+
+bool MVEParser::processChunkInitializeAudio(const std::vector<uint8_t>& data) {
+    audioBuffer.clear();
+    std::cout << "Processing audio init chunk" << std::endl;
+    return processChunkData(data);
+}
+
+bool MVEParser::processChunkAudioOnly(const std::vector<uint8_t>& data) {
+    std::cout << "Processing audio only chunk" << std::endl;
+    return processChunkData(data);
+}
+
+bool MVEParser::processChunkInitializeVideo(const std::vector<uint8_t>& data) {
+    videoBuffer.clear();
+    prevVideoBuffer.clear();
+    std::fill(palette.begin(), palette.end(), 0);
+    std::cout << "Processing video init chunk" << std::endl;
+    return processChunkData(data);
+}
+
+bool MVEParser::processChunkVideo(const std::vector<uint8_t>& data) {
+    if (width == 0 || height == 0) return false;
+    std::cout << "Processing video chunk" << std::endl;
+    return processChunkData(data);
+}
+
+bool MVEParser::processChunkShutdown(const std::vector<uint8_t>& data) {
+    std::cout << "Processing shutdown chunk" << std::endl;
+    return processChunkData(data);
+}
+
+bool MVEParser::processChunkEnd(const std::vector<uint8_t>& data) {
+    if (!data.empty()) return false;
+    std::cout << "End chunk" << std::endl;
+    return true;
+}
+
+const std::vector<uint8_t>& MVEParser::getVideoBuffer() const { return videoBuffer; }
+const std::vector<uint8_t>& MVEParser::getAudioBuffer() const { return audioBuffer; }
+const std::array<uint8_t, 256 * 3>& MVEParser::getPalette() const { return palette; }

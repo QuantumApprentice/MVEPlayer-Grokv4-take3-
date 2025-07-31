@@ -9,7 +9,7 @@ add_executable(${EXE_NAME})
 target_sources(
     ${EXE_NAME} PRIVATE
     main.cpp
-    # mve_decoder.cpp
+    MVEParser.cpp
 )
 
 # target_link_libraries(
