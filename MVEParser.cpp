@@ -371,6 +371,7 @@ bool MVEParser::handleOpcodeUnknown0E(uint8_t version, const std::vector<uint8_t
 }
 
 bool MVEParser::handleOpcodeSetDecodingMap(uint8_t version, const std::vector<uint8_t>& data) {
+    decodingMap = data;
     std::cout << "Decoding map set, size: " << data.size() << std::endl;
     return true;
 }

@@ -23,6 +23,7 @@ private:
     std::vector<uint8_t> prevVideoBuffer;  // Previous frame for delta coding
     std::vector<uint8_t> audioBuffer;  // Decompressed audio samples
     std::array<uint8_t, 256 * 3> palette;  // RGB palette (3 bytes per entry)
+    std::vector<uint8_t> decodingMap;  // Decoding map for video blocks (packed nibbles)
     uint16_t width = 0, height = 0;  // Video dimensions
     uint32_t audioSampleRate = 0;  // Audio params
     bool audioStereo = false, audio16Bit = false, audioCompressed = false;
