@@ -1,56 +1,97 @@
 #include "MVEParser.h"
 
-// Helper function definitions (updated to return optional)
+// Helper function definitions
 std::optional<uint16_t> readU16(std::ifstream& file) {
     uint16_t val;
     file.read(reinterpret_cast<char*>(&val), sizeof(val));
-    if (file.gcount() != sizeof(val)) return std::nullopt;
+    if (file.gcount() != sizeof(val)) {
+        std::cerr << "readU16: Failed to read 2 bytes, got " << file.gcount() << std::endl;
+        return std::nullopt;
+    }
     return val;
 }
 
 std::optional<uint8_t> readU8(std::ifstream& file) {
     uint8_t val;
     file.read(reinterpret_cast<char*>(&val), sizeof(val));
-    if (file.gcount() != sizeof(val)) return std::nullopt;
+    if (file.gcount() != sizeof(val)) {
+        std::cerr << "readU8: Failed to read 1 byte, got " << file.gcount() << std::endl;
+        return std::nullopt;
+    }
     return val;
 }
 
 std::optional<uint32_t> readU32(std::ifstream& file) {
     uint32_t val;
     file.read(reinterpret_cast<char*>(&val), sizeof(val));
-    if (file.gcount() != sizeof(val)) return std::nullopt;
+    if (file.gcount() != sizeof(val)) {
+        std::cerr << "readU32: Failed to read 4 bytes, got " << file.gcount() << std::endl;
+        return std::nullopt;
+    }
     return val;
 }
 
 std::optional<std::vector<uint8_t>> readBytes(std::ifstream& file, size_t count) {
     std::vector<uint8_t> data(count);
     file.read(reinterpret_cast<char*>(data.data()), count);
-    if (file.gcount() != static_cast<std::streamsize>(count)) return std::nullopt;
+    if (file.gcount() != static_cast<std::streamsize>(count)) {
+        std::cerr << "readBytes: Failed to read " << count << " bytes, got " << file.gcount() << std::endl;
+        return std::nullopt;
+    }
     return data;
 }
 
-MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::binary) {}
+MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::binary) {
+    // Ensure file is at start
+    file.seekg(0, std::ios::beg);
+}
 
 bool MVEParser::isOpen() const {
     return file.is_open();
 }
 
 bool MVEParser::parseHeader() {
-    if (!file.is_open()) return false;
+    if (!file.is_open()) {
+        std::cerr << "parseHeader: File not open" << std::endl;
+        return false;
+    }
 
-    std::string magic(20, '\0');
-    file.read(&magic[0], 20);
-    if (file.gcount() != 20) return false;
-    if (magic != "Interplay MVE File\x1A\0") return false;
+    // Read 20 bytes as raw data to avoid string comparison issues
+    auto magicBytes = readBytes(file, 20);
+    if (!magicBytes || magicBytes->size() != 20) {
+        std::cerr << "parseHeader: Failed to read magic string, got " << (magicBytes ? magicBytes->size() : 0) << " bytes" << std::endl;
+        return false;
+    }
+
+    // Expected magic string as bytes
+    const std::vector<uint8_t> expectedMagic = {
+        'I', 'n', 't', 'e', 'r', 'p', 'l', 'a', 'y', ' ',
+        'M', 'V', 'E', ' ', 'F', 'i', 'l', 'e', 0x1A, 0x00
+    };
+    if (*magicBytes != expectedMagic) {
+        std::cerr << "parseHeader: Magic string mismatch. Got: ";
+        for (auto b : *magicBytes) {
+            std::cerr << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(b) << " ";
+        }
+        std::cerr << std::dec << std::endl;
+        return false;
+    }
 
     auto ver1 = readU16(file);
-    if (!ver1) return false;
+    if (!ver1 || *ver1 != 0x001A) {
+        std::cerr << "parseHeader: Invalid ver1, got " << (ver1 ? *ver1 : 0) << std::endl;
+        return false;
+    }
     auto ver2 = readU16(file);
-    if (!ver2) return false;
+    if (!ver2 || *ver2 != 0x0100) {
+        std::cerr << "parseHeader: Invalid ver2, got " << (ver2 ? *ver2 : 0) << std::endl;
+        return false;
+    }
     auto ver3 = readU16(file);
-    if (!ver3) return false;
-
-    if (*ver1 != 0x1A || *ver2 != 0x100 || *ver3 != 0x1133) return false;
+    if (!ver3 || *ver3 != 0x1133) {
+        std::cerr << "parseHeader: Invalid ver3, got " << (ver3 ? *ver3 : 0) << std::endl;
+        return false;
+    }
 
     std::cout << "Header valid" << std::endl;
     return true;
@@ -59,19 +100,22 @@ bool MVEParser::parseHeader() {
 void MVEParser::parseChunks() {
     while (true) {
         auto optChunkLen = readU16(file);
-        if (!optChunkLen) break;
+        if (!optChunkLen) {
+            std::cerr << "parseChunks: Failed to read chunk length" << std::endl;
+            break;
+        }
         uint16_t chunkLen = *optChunkLen;
 
         auto optChunkType = readU16(file);
         if (!optChunkType) {
-            std::cerr << "Failed to read chunk type" << std::endl;
+            std::cerr << "parseChunks: Failed to read chunk type" << std::endl;
             return;
         }
         uint16_t chunkType = *optChunkType;
 
         auto optChunkData = readBytes(file, chunkLen);
         if (!optChunkData) {
-            std::cerr << "Incomplete chunk" << std::endl;
+            std::cerr << "parseChunks: Incomplete chunk data, expected " << chunkLen << " bytes" << std::endl;
             return;
         }
         std::vector<uint8_t> chunkData = std::move(*optChunkData);
@@ -95,6 +139,7 @@ void MVEParser::parseChunks() {
     }
 }
 
+// Remaining methods unchanged (omitted for brevity)
 bool MVEParser::processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t version, const std::vector<uint8_t>& opcodeData) {
     switch (opcodeType) {
         case 0x00: return handleOpcodeEndOfStream(version, opcodeData);

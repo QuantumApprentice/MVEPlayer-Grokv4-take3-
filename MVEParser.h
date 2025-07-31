@@ -9,7 +9,7 @@
 #include <array>
 #include <string>
 
-// Helper function declarations (now return optional for failure handling)
+// Helper function declarations
 std::optional<uint16_t> readU16(std::ifstream& file);
 std::optional<uint8_t> readU8(std::ifstream& file);
 std::optional<uint32_t> readU32(std::ifstream& file);
@@ -26,7 +26,6 @@ private:
     uint32_t audioSampleRate = 0;  // Audio params
     bool audioStereo = false, audio16Bit = false, audioCompressed = false;
     uint32_t timerRate = 0;  // Timer for FPS
-    // Add more state as needed (e.g., decoding map for opcode 0x0F)
 
     bool processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t version, const std::vector<uint8_t>& opcodeData);
     bool handleOpcodeEndOfStream(uint8_t version, const std::vector<uint8_t>& data);
