@@ -35,14 +35,13 @@ std::optional<std::vector<uint8_t>> readBytes(std::ifstream& file, size_t count)
     std::vector<uint8_t> data(count);
     file.read(reinterpret_cast<char*>(data.data()), count);
     if (file.gcount() != static_cast<std::streamsize>(count)) {
-        std::cerr << "readBytes: Failed to read " << count << " bytes, got " << file.gcount() << std::endl;
+        std::cerr << "readBytes: Failed to read " << count << " bytes, got " << file.gcount() << " at position " << file.tellg() << std::endl;
         return std::nullopt;
     }
     return data;
 }
 
 MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::binary) {
-    // Ensure file is at start
     file.seekg(0, std::ios::beg);
 }
 
@@ -56,14 +55,12 @@ bool MVEParser::parseHeader() {
         return false;
     }
 
-    // Read 20 bytes as raw data to avoid string comparison issues
     auto magicBytes = readBytes(file, 20);
     if (!magicBytes || magicBytes->size() != 20) {
         std::cerr << "parseHeader: Failed to read magic string, got " << (magicBytes ? magicBytes->size() : 0) << " bytes" << std::endl;
         return false;
     }
 
-    // Expected magic string as bytes
     const std::vector<uint8_t> expectedMagic = {
         'I', 'n', 't', 'e', 'r', 'p', 'l', 'a', 'y', ' ',
         'M', 'V', 'E', ' ', 'F', 'i', 'l', 'e', 0x1A, 0x00
@@ -119,6 +116,10 @@ void MVEParser::parseChunks() {
             return;
         }
         std::vector<uint8_t> chunkData = std::move(*optChunkData);
+        if (chunkData.size() != chunkLen) {
+            std::cerr << "parseChunks: Chunk data size mismatch, expected " << chunkLen << ", got " << chunkData.size() << std::endl;
+            return;
+        }
 
         bool success = false;
         switch (chunkType) {
@@ -139,7 +140,35 @@ void MVEParser::parseChunks() {
     }
 }
 
-// Remaining methods unchanged (omitted for brevity)
+bool MVEParser::processChunkData(const std::vector<uint8_t>& chunkData) {
+    size_t offset = 0;
+    while (offset < chunkData.size()) {
+        if (offset + 4 > chunkData.size()) {
+            std::cerr << "processChunkData: Insufficient data for opcode header at offset " << offset << std::endl;
+            return false;
+        }
+        uint16_t opLen = *reinterpret_cast<const uint16_t*>(chunkData.data() + offset);
+        if (opLen < 2) {
+            std::cerr << "processChunkData: Invalid opcode length " << opLen << " at offset " << offset << std::endl;
+            return false;
+        }
+        if (offset + opLen > chunkData.size()) {
+            std::cerr << "processChunkData: Opcode length " << opLen << " exceeds chunk size at offset " << offset << std::endl;
+            return false;
+        }
+        uint8_t opType = chunkData[offset + 2];
+        uint8_t opVer = chunkData[offset + 3];
+        std::vector<uint8_t> opData(chunkData.begin() + offset + 4, chunkData.begin() + offset + opLen);
+        std::cout << "Processing opcode 0x" << std::hex << static_cast<int>(opType) << ", version " << static_cast<int>(opVer) << ", length " << opLen << std::endl;
+        if (!processOpcode(opLen, opType, opVer, opData)) {
+            std::cerr << "processChunkData: Failed to process opcode 0x" << std::hex << static_cast<int>(opType) << " at offset " << offset << std::endl;
+            return false;
+        }
+        offset += opLen;
+    }
+    return true;
+}
+
 bool MVEParser::processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t version, const std::vector<uint8_t>& opcodeData) {
     switch (opcodeType) {
         case 0x00: return handleOpcodeEndOfStream(version, opcodeData);
@@ -163,7 +192,7 @@ bool MVEParser::processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t
         case 0x13: return handleOpcodeUnknown13(version, opcodeData);
         case 0x15: return handleOpcodeUnknown15(version, opcodeData);
         default:
-            std::cerr << "Unknown opcode: " << static_cast<int>(opcodeType) << std::endl;
+            std::cerr << "Unknown opcode: 0x" << std::hex << static_cast<int>(opcodeType) << std::endl;
             return false;
     }
 }
@@ -366,21 +395,6 @@ bool MVEParser::handleOpcodeUnknown13(uint8_t version, const std::vector<uint8_t
 
 bool MVEParser::handleOpcodeUnknown15(uint8_t version, const std::vector<uint8_t>& data) {
     if (data.size() != 4) std::cerr << "Unexpected size for 0x15: " << data.size() << std::endl;
-    return true;
-}
-
-bool MVEParser::processChunkData(const std::vector<uint8_t>& chunkData) {
-    size_t offset = 0;
-    while (offset < chunkData.size()) {
-        if (offset + 4 > chunkData.size()) return false;
-        uint16_t opLen = *reinterpret_cast<const uint16_t*>(chunkData.data() + offset);
-        if (opLen < 2 || offset + opLen > chunkData.size()) return false;
-        uint8_t opType = chunkData[offset + 2];
-        uint8_t opVer = chunkData[offset + 3];
-        std::vector<uint8_t> opData(chunkData.begin() + offset + 4, chunkData.begin() + offset + opLen);
-        if (!processOpcode(opLen, opType, opVer, opData)) return false;
-        offset += opLen;
-    }
     return true;
 }
 
