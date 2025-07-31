@@ -9,6 +9,7 @@
 #include <optional>
 #include <array>
 #include <string>
+#include "MVEVideoDecoder.h"
 
 // Helper function declarations
 std::optional<uint16_t> readU16(std::ifstream& file);
@@ -28,9 +29,7 @@ private:
     uint32_t audioSampleRate = 0;  // Audio params
     bool audioStereo = false, audio16Bit = false, audioCompressed = false;
     uint32_t timerRate = 0;  // Timer for FPS
-
-    // Helper to copy 8x8 block to videoBuffer at (x, y)
-    void copyBlockToBuffer(uint16_t x, uint16_t y, const uint8_t* blockData);
+    MVEVideoDecoder videoDecoder;  // Video decoder instance
 
     bool processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t version, const std::vector<uint8_t>& opcodeData);
     bool handleOpcodeEndOfStream(uint8_t version, const std::vector<uint8_t>& data);
@@ -48,9 +47,7 @@ private:
     bool handleOpcodeSetPalette(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeSetPaletteCompressed(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeUnknown0E(uint8_t version, const std::vector<uint8_t>& data);
-    bool handleOpcodeSetDecodingMap(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeUnknown10(uint8_t version, const std::vector<uint8_t>& data);
-    bool handleOpcodeVideoData(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeUnknown13(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeUnknown15(uint8_t version, const std::vector<uint8_t>& data);
     bool processChunkData(const std::vector<uint8_t>& chunkData);
