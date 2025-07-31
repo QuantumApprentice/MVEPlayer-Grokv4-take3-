@@ -147,29 +147,25 @@ bool MVEParser::processChunkData(const std::vector<uint8_t>& chunkData) {
             std::cerr << "processChunkData: Insufficient data for opcode header at offset " << offset << std::endl;
             return false;
         }
-        uint16_t opLen = *reinterpret_cast<const uint16_t*>(chunkData.data() + offset);
-        if (opLen < 2) {
-            std::cerr << "processChunkData: Invalid opcode length " << opLen << " at offset " << offset << std::endl;
-            return false;
-        }
-        if (offset + opLen > chunkData.size()) {
-            std::cerr << "processChunkData: Opcode length " << opLen << " exceeds chunk size at offset " << offset << std::endl;
+        uint16_t dataLen = *reinterpret_cast<const uint16_t*>(chunkData.data() + offset);
+        if (offset + 4 + dataLen > chunkData.size()) {
+            std::cerr << "processChunkData: Opcode data length " << dataLen << " exceeds chunk size at offset " << offset << std::endl;
             return false;
         }
         uint8_t opType = chunkData[offset + 2];
         uint8_t opVer = chunkData[offset + 3];
-        std::vector<uint8_t> opData(chunkData.begin() + offset + 4, chunkData.begin() + offset + opLen);
-        std::cout << "Processing opcode 0x" << std::hex << static_cast<int>(opType) << ", version " << static_cast<int>(opVer) << ", length " << opLen;
+        std::vector<uint8_t> opData(chunkData.begin() + offset + 4, chunkData.begin() + offset + 4 + dataLen);
+        std::cout << "Processing opcode 0x" << std::hex << static_cast<int>(opType) << ", version " << static_cast<int>(opVer) << ", data length " << dataLen;
         std::cout << ", data size " << opData.size() << ", data: ";
         for (auto b : opData) {
             std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(b) << " ";
         }
         std::cout << std::dec << std::endl;
-        if (!processOpcode(opLen, opType, opVer, opData)) {
+        if (!processOpcode(dataLen + 4, opType, opVer, opData)) {
             std::cerr << "processChunkData: Failed to process opcode 0x" << std::hex << static_cast<int>(opType) << " at offset " << offset << std::endl;
             return false;
         }
-        offset += opLen;
+        offset += 4 + dataLen;
     }
     return true;
 }
