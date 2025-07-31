@@ -159,7 +159,12 @@ bool MVEParser::processChunkData(const std::vector<uint8_t>& chunkData) {
         uint8_t opType = chunkData[offset + 2];
         uint8_t opVer = chunkData[offset + 3];
         std::vector<uint8_t> opData(chunkData.begin() + offset + 4, chunkData.begin() + offset + opLen);
-        std::cout << "Processing opcode 0x" << std::hex << static_cast<int>(opType) << ", version " << static_cast<int>(opVer) << ", length " << opLen << std::endl;
+        std::cout << "Processing opcode 0x" << std::hex << static_cast<int>(opType) << ", version " << static_cast<int>(opVer) << ", length " << opLen;
+        std::cout << ", data size " << opData.size() << ", data: ";
+        for (auto b : opData) {
+            std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(b) << " ";
+        }
+        std::cout << std::dec << std::endl;
         if (!processOpcode(opLen, opType, opVer, opData)) {
             std::cerr << "processChunkData: Failed to process opcode 0x" << std::hex << static_cast<int>(opType) << " at offset " << offset << std::endl;
             return false;
@@ -320,7 +325,10 @@ bool MVEParser::handleOpcodeAudioFrameSilence(uint8_t version, const std::vector
 }
 
 bool MVEParser::handleOpcodeInitVideoMode(uint8_t version, const std::vector<uint8_t>& data) {
-    if (data.size() != 6) return false;
+    if (data.size() != 6) {
+        std::cerr << "handleOpcodeInitVideoMode: Expected 6 bytes, got " << data.size() << std::endl;
+        return false;
+    }
     uint16_t xRes = *reinterpret_cast<const uint16_t*>(data.data());
     uint16_t yRes = *reinterpret_cast<const uint16_t*>(data.data() + 2);
     std::cout << "Video mode: " << xRes << "x" << yRes << std::endl;
