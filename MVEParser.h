@@ -9,6 +9,7 @@
 #include <optional>
 #include <array>
 #include <string>
+#include <memory>
 #include "MVEVideoDecoder.h"
 
 // Helper function declarations
@@ -29,7 +30,7 @@ private:
     uint32_t audioSampleRate = 0;  // Audio params
     bool audioStereo = false, audio16Bit = false, audioCompressed = false;
     uint32_t timerRate = 0;  // Timer for FPS
-    MVEVideoDecoder videoDecoder;  // Video decoder instance
+    std::unique_ptr<MVEVideoDecoder> videoDecoder;  // Video decoder instance, deferred initialization
 
     bool processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t version, const std::vector<uint8_t>& opcodeData);
     bool handleOpcodeEndOfStream(uint8_t version, const std::vector<uint8_t>& data);

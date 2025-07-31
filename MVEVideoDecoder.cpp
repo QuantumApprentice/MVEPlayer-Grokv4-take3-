@@ -21,6 +21,10 @@ void MVEVideoDecoder::copyBlockToBuffer(uint16_t x, uint16_t y, const uint8_t* b
 
 bool MVEVideoDecoder::handleOpcodeSetDecodingMap(uint8_t version, const std::vector<uint8_t>& data) {
     size_t expectedMapSize = (width / 8) * (height / 8) / 2;
+    if (width == 0 || height == 0) {
+        std::cerr << "handleOpcodeSetDecodingMap: Invalid dimensions (width=" << width << ", height=" << height << ")" << std::endl;
+        return false;
+    }
     if (data.size() < expectedMapSize) {
         std::cerr << "handleOpcodeSetDecodingMap: Expected at least " << expectedMapSize << " bytes, got " << data.size() << std::endl;
         return false;
@@ -550,7 +554,7 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     case 0x0E: {
                         if (dataOffset + 1 > data.size()) {
                             frameComplete = false;
-                            std::cout << " (solid, insufficient data)" << std::endl;
+                            std::cout << " (solid, used 0 bytes)" << std::endl;
                             break;
                         }
                         uint8_t pixel = data[dataOffset++];
@@ -562,7 +566,7 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     case 0x0F: {
                         if (dataOffset + 2 > data.size()) {
                             frameComplete = false;
-                            std::cout << " (checkerboard, insufficient data)" << std::endl;
+                            std::cout << " (checkerboard, used 0 bytes)" << std::endl;
                             break;
                         }
                         uint8_t p0 = data[dataOffset++];
@@ -576,10 +580,11 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                         std::cout << " (checkerboard, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
                         break;
                     }
-                    default:
+                    default: {
                         frameComplete = false;
-                        std::cout << " (unknown encoding)" << std::endl;
+                        std::cout << " (unknown encoding, used 0 bytes)" << std::endl;
                         break;
+                    }
                 }
                 if (!frameComplete) break;
             }

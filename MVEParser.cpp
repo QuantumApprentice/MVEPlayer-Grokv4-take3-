@@ -41,9 +41,7 @@ std::optional<std::vector<uint8_t>> readBytes(std::ifstream& file, size_t count)
     return data;
 }
 
-MVEParser::MVEParser(const std::string& filename)
-    : file(filename, std::ios::binary),
-      videoDecoder(videoBuffer, prevVideoBuffer, decodingMap, width, height) {
+MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::binary) {
     file.seekg(0, std::ios::beg);
 }
 
@@ -184,9 +182,9 @@ bool MVEParser::processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t
         case 0x0C: return handleOpcodeSetPalette(version, opcodeData);
         case 0x0D: return handleOpcodeSetPaletteCompressed(version, opcodeData);
         case 0x0E: return handleOpcodeUnknown0E(version, opcodeData);
-        case 0x0F: return videoDecoder.handleOpcodeSetDecodingMap(version, opcodeData);
+        case 0x0F: return videoDecoder ? videoDecoder->handleOpcodeSetDecodingMap(version, opcodeData) : false;
         case 0x10: return handleOpcodeUnknown10(version, opcodeData);
-        case 0x11: return videoDecoder.handleOpcodeVideoData(version, opcodeData);
+        case 0x11: return videoDecoder ? videoDecoder->handleOpcodeVideoData(version, opcodeData) : false;
         case 0x13: return handleOpcodeUnknown13(version, opcodeData);
         case 0x15: return handleOpcodeUnknown15(version, opcodeData);
         default:
@@ -263,6 +261,7 @@ bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<
     }
     videoBuffer.resize(width * height);
     prevVideoBuffer.resize(width * height);
+    videoDecoder = std::make_unique<MVEVideoDecoder>(videoBuffer, prevVideoBuffer, decodingMap, width, height);
     std::cout << "Video buffers init: " << width << "x" << height << std::endl;
     return true;
 }
