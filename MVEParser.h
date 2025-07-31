@@ -29,6 +29,9 @@ private:
     bool audioStereo = false, audio16Bit = false, audioCompressed = false;
     uint32_t timerRate = 0;  // Timer for FPS
 
+    // Helper to copy 8x8 block to videoBuffer at (x, y)
+    void copyBlockToBuffer(uint16_t x, uint16_t y, const uint8_t* blockData);
+
     bool processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t version, const std::vector<uint8_t>& opcodeData);
     bool handleOpcodeEndOfStream(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeEndOfChunk(uint8_t version, const std::vector<uint8_t>& data);
