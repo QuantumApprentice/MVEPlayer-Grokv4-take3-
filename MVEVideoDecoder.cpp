@@ -283,28 +283,28 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                             }
                         }
                         // Top-right: P4 P5, B4 B5
-                        p0 = data[dataOffset++];
-                        p1 = data[dataOffset++];
+                        uint8_t p4 = data[dataOffset++];
+                        uint8_t p5 = data[dataOffset++];
                         b0 = data[dataOffset++];
                         b1 = data[dataOffset++];
                         uint16_t bits_tr = (b0 << 8) | b1;
                         for (int j = 0; j < 4; ++j) {
                             for (int i = 0; i < 4; ++i) {
                                 int bit_idx = j * 4 + i;
-                                uint8_t val = (bits_tr & (1 << (15 - bit_idx))) ? p1 : p0;
+                                uint8_t val = (bits_tr & (1 << (15 - bit_idx))) ? p5 : p4;
                                 block[j * 8 + (i + 4)] = val;
                             }
                         }
                         // Bottom-right: P6 P7, B6 B7
-                        p2 = data[dataOffset++];
-                        p3 = data[dataOffset++];
+                        uint8_t p6 = data[dataOffset++];
+                        uint8_t p7 = data[dataOffset++];
                         b0 = data[dataOffset++];
                         b1 = data[dataOffset++];
                         uint16_t bits_br = (b0 << 8) | b1;
                         for (int j = 0; j < 4; ++j) {
                             for (int i = 0; i < 4; ++i) {
                                 int bit_idx = j * 4 + i;
-                                uint8_t val = (bits_br & (1 << (15 - bit_idx))) ? p3 : p2;
+                                uint8_t val = (bits_br & (1 << (15 - bit_idx))) ? p7 : p6;
                                 block[(j + 4) * 8 + (i + 4)] = val;
                             }
                         }
@@ -316,8 +316,8 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                         }
                         uint8_t bits_left[4];
                         for (int i = 0; i < 4; ++i) bits_left[i] = data[dataOffset++];
-                        p2 = data[dataOffset++];
-                        p3 = data[dataOffset++];
+                        uint8_t p2 = data[dataOffset++];
+                        uint8_t p3 = data[dataOffset++];
                         uint8_t bits_right[4];
                         for (int i = 0; i < 4; ++i) bits_right[i] = data[dataOffset++];
                         if (p2 <= p3) { // Left/right split
@@ -328,8 +328,8 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                                     int bit_bit = 7 - (bit_idx % 8);
                                     uint8_t val = (bits_left[byte_idx] & (1 << bit_bit)) ? p1 : p0;
                                     block[j * 8 + i] = val;
-                                    val = (bits_right[byte_idx] & (1 << bit_bit)) ? p3 : p2;
-                                    block[j * 8 + i + 4] = val;
+                                    uint8_t val_right = (bits_right[byte_idx] & (1 << bit_bit)) ? p3 : p2;
+                                    block[j * 8 + (i + 4)] = val_right;
                                 }
                             }
                         } else { // Top/bottom split
@@ -340,8 +340,8 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                                     int bit_bit = 7 - (bit_idx % 8);
                                     uint8_t val = (bits_left[byte_idx] & (1 << bit_bit)) ? p1 : p0;
                                     block[j * 8 + i] = val;
-                                    val = (bits_right[byte_idx] & (1 << bit_bit)) ? p3 : p2;
-                                    block[(j + 4) * 8 + i] = val;
+                                    uint8_t val_bottom = (bits_right[byte_idx] & (1 << bit_bit)) ? p3 : p2;
+                                    block[(j + 4) * 8 + i] = val_bottom;
                                 }
                             }
                         }
@@ -351,7 +351,249 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     ++col;
                     break;
                 }
-                // ... (other encodings remain the same, with used bytes logging)
+                case 0x09: {
+                    if (dataOffset + 4 > data.size()) {
+                        frameComplete = false;
+                        std::cout << " (pattern 4 pixels, insufficient data)" << std::endl;
+                        break;
+                    }
+                    uint8_t pixels[4];
+                    for (int i = 0; i < 4; ++i) pixels[i] = data[dataOffset++];
+                    if (pixels[0] <= pixels[1] && pixels[2] <= pixels[3]) {
+                        if (dataOffset + 16 > data.size()) {
+                            frameComplete = false;
+                            std::cout << " (pattern 4 pixels, insufficient data for bits)" << std::endl;
+                            break;
+                        }
+                        for (int j = 0; j < 8; ++j) {
+                            for (int i = 0; i < 8; ++i) {
+                                int byte_idx = (j * 8 + i) / 4;
+                                int bit_idx = (j * 8 + i) % 4;
+                                uint8_t bits = data[dataOffset + byte_idx];
+                                uint8_t val = (bits >> (6 - bit_idx * 2)) & 0x03;
+                                block[j * 8 + i] = pixels[val];
+                            }
+                        }
+                        dataOffset += 16;
+                    } else if (pixels[0] <= pixels[1]) {
+                        if (dataOffset + 4 > data.size()) {
+                            frameComplete = false;
+                            std::cout << " (pattern 4 pixels, insufficient data for bits)" << std::endl;
+                            break;
+                        }
+                        for (int j = 0; j < 8; j += 2) {
+                            for (int i = 0; i < 8; i += 2) {
+                                int byte_idx = (j / 2) * 2 + (i / 4);
+                                int bit_idx = (i / 2) % 2;
+                                uint8_t bits = data[dataOffset + byte_idx];
+                                uint8_t val = (bits >> (6 - bit_idx * 2)) & 0x03;
+                                block[(j + 0) * 8 + i + 0] = pixels[val];
+                                block[(j + 0) * 8 + i + 1] = pixels[val];
+                                block[(j + 1) * 8 + i + 0] = pixels[val];
+                                block[(j + 1) * 8 + i + 1] = pixels[val];
+                            }
+                        }
+                        dataOffset += 4;
+                    } else if (pixels[2] <= pixels[3]) {
+                        if (dataOffset + 8 > data.size()) {
+                            frameComplete = false;
+                            std::cout << " (pattern 4 pixels, insufficient data for bits)" << std::endl;
+                            break;
+                        }
+                        for (int j = 0; j < 8; ++j) {
+                            for (int i = 0; i < 4; ++i) {
+                                int byte_idx = j * 2 + (i / 2);
+                                int bit_idx = i % 2;
+                                uint8_t bits = data[dataOffset + byte_idx];
+                                uint8_t val = (bits >> (6 - bit_idx * 2)) & 0x03;
+                                block[j * 8 + (i * 2 + 0)] = pixels[val];
+                                block[j * 8 + (i * 2 + 1)] = pixels[val];
+                            }
+                        }
+                        dataOffset += 8;
+                    } else {
+                        if (dataOffset + 8 > data.size()) {
+                            frameComplete = false;
+                            std::cout << " (pattern 4 pixels, insufficient data for bits)" << std::endl;
+                            break;
+                        }
+                        for (int j = 0; j < 4; ++j) {
+                            for (int i = 0; i < 8; ++i) {
+                                int byte_idx = j * 2 + (i / 4);
+                                int bit_idx = (i / 2) % 2;
+                                uint8_t bits = data[dataOffset + byte_idx];
+                                uint8_t val = (bits >> (6 - bit_idx * 2)) & 0x03;
+                                block[(j * 2 + 0) * 8 + i] = pixels[val];
+                                block[(j * 2 + 1) * 8 + i] = pixels[val];
+                            }
+                        }
+                        dataOffset += 8;
+                    }
+                    copyBlockToBuffer(x, y, block);
+                    std::cout << " (pattern 4 pixels, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
+                    ++col;
+                    break;
+                }
+                case 0x0A: {
+                    if (dataOffset + 4 > data.size()) {
+                        frameComplete = false;
+                        std::cout << " (pattern 4x4 quad, insufficient data)" << std::endl;
+                        break;
+                    }
+                    uint8_t pixels[4];
+                    for (int i = 0; i < 4; ++i) pixels[i] = data[dataOffset++];
+                    if (pixels[0] <= pixels[1]) {
+                        if (dataOffset + 16 > data.size()) {
+                            frameComplete = false;
+                            std::cout << " (pattern 4x4 quad, insufficient data for quads)" << std::endl;
+                            break;
+                        }
+                        for (int quad = 0; quad < 4; ++quad) {
+                            uint8_t quad_pixels[4];
+                            for (int i = 0; i < 4; ++i) quad_pixels[i] = data[dataOffset++];
+                            uint16_t bits = *reinterpret_cast<const uint16_t*>(&data[dataOffset]);
+                            dataOffset += 2;
+                            for (int j = 0; j < 4; ++j) {
+                                for (int i = 0; i < 4; ++i) {
+                                    int bit_idx = j * 4 + i;
+                                    uint8_t val = (bits >> (14 - bit_idx * 2)) & 0x03;
+                                    int dest_x = (quad % 2) * 4 + i;
+                                    int dest_y = (quad / 2) * 4 + j;
+                                    block[dest_y * 8 + dest_x] = quad_pixels[val];
+                                }
+                            }
+                        }
+                    } else {
+                        if (dataOffset + 12 > data.size()) {
+                            frameComplete = false;
+                            std::cout << " (pattern 4x4 quad, insufficient data for split)" << std::endl;
+                            break;
+                        }
+                        uint16_t bits_left[4];
+                        for (int i = 0; i < 4; ++i) bits_left[i] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + i * 2]);
+                        dataOffset += 8;
+                        uint8_t p2 = data[dataOffset++];
+                        uint8_t p3 = data[dataOffset++];
+                        uint16_t bits_right[2];
+                        for (int i = 0; i < 2; ++i) bits_right[i] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + i * 2]);
+                        dataOffset += 4;
+                        if (p2 <= p3) { // Left/right split
+                            for (int j = 0; j < 8; ++j) {
+                                for (int i = 0; i < 4; ++i) {
+                                    int bit_idx = j * 4 + i;
+                                    uint8_t val_left = (bits_left[bit_idx / 8] >> (14 - (bit_idx % 8) * 2)) & 0x03;
+                                    block[j * 8 + i] = pixels[val_left];
+                                    uint8_t val_right = (bits_right[bit_idx / 16] >> (14 - (bit_idx % 16) * 2)) & 0x03;
+                                    block[j * 8 + (i + 4)] = (val_right == 0) ? p2 : (val_right == 1) ? p3 : pixels[val_right];
+                                }
+                            }
+                        } else { // Top/bottom split
+                            for (int j = 0; j < 4; ++j) {
+                                for (int i = 0; i < 8; ++i) {
+                                    int bit_idx = j * 8 + i;
+                                    uint8_t val_top = (bits_left[bit_idx / 8] >> (14 - (bit_idx % 8) * 2)) & 0x03;
+                                    block[j * 8 + i] = pixels[val_top];
+                                    uint8_t val_bottom = (bits_right[bit_idx / 16] >> (14 - (bit_idx % 16) * 2)) & 0x03;
+                                    block[(j + 4) * 8 + i] = (val_bottom == 0) ? p2 : (val_bottom == 1) ? p3 : pixels[val_bottom];
+                                }
+                            }
+                        }
+                    }
+                    copyBlockToBuffer(x, y, block);
+                    std::cout << " (pattern 4x4 quad, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
+                    ++col;
+                    break;
+                }
+                case 0x0B: {
+                    if (dataOffset + 64 > data.size()) {
+                        frameComplete = false;
+                        std::cout << " (raw 64, insufficient data)" << std::endl;
+                        break;
+                    }
+                    std::copy(data.data() + dataOffset, data.data() + dataOffset + 64, block);
+                    dataOffset += 64;
+                    copyBlockToBuffer(x, y, block);
+                    std::cout << " (raw 64, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
+                    ++col;
+                    break;
+                }
+                case 0x0C: {
+                    if (dataOffset + 16 > data.size()) {
+                        frameComplete = false;
+                        std::cout << " (raw 16, insufficient data)" << std::endl;
+                        break;
+                    }
+                    for (int j = 0; j < 8; j += 2) {
+                        for (int i = 0; i < 8; i += 2) {
+                            uint8_t pixel = data[dataOffset++];
+                            block[(j + 0) * 8 + i + 0] = pixel;
+                            block[(j + 0) * 8 + i + 1] = pixel;
+                            block[(j + 1) * 8 + i + 0] = pixel;
+                            block[(j + 1) * 8 + i + 1] = pixel;
+                        }
+                    }
+                    copyBlockToBuffer(x, y, block);
+                    std::cout << " (raw 16, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
+                    ++col;
+                    break;
+                }
+                case 0x0D: {
+                    if (dataOffset + 4 > data.size()) {
+                        frameComplete = false;
+                        std::cout << " (raw 4, insufficient data)" << std::endl;
+                        break;
+                    }
+                    for (int j = 0; j < 8; j += 4) {
+                        for (int i = 0; i < 8; i += 4) {
+                            uint8_t pixel = data[dataOffset++];
+                            for (int dy = 0; dy < 4; ++dy) {
+                                for (int dx = 0; dx < 4; ++dx) {
+                                    block[(j + dy) * 8 + (i + dx)] = pixel;
+                                }
+                            }
+                        }
+                    }
+                    copyBlockToBuffer(x, y, block);
+                    std::cout << " (raw 4, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
+                    ++col;
+                    break;
+                }
+                case 0x0E: {
+                    if (dataOffset + 1 > data.size()) {
+                        frameComplete = false;
+                        std::cout << " (solid, used 0 bytes)" << std::endl;
+                        break;
+                    }
+                    uint8_t pixel = data[dataOffset++];
+                    std::fill_n(block, 64, pixel);
+                    copyBlockToBuffer(x, y, block);
+                    std::cout << " (solid, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
+                    ++col;
+                    break;
+                }
+                case 0x0F: {
+                    if (dataOffset + 2 > data.size()) {
+                        frameComplete = false;
+                        std::cout << " (checkerboard, used 0 bytes)" << std::endl;
+                        break;
+                    }
+                    uint8_t p0 = data[dataOffset++];
+                    uint8_t p1 = data[dataOffset++];
+                    for (int j = 0; j < 8; ++j) {
+                        for (int i = 0; i < 8; ++i) {
+                            block[j * 8 + i] = ((j + i) % 2) ? p1 : p0;
+                        }
+                    }
+                    copyBlockToBuffer(x, y, block);
+                    std::cout << " (checkerboard, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
+                    ++col;
+                    break;
+                }
+                default: {
+                    frameComplete = false;
+                    std::cout << " (unknown encoding, used 0 bytes)" << std::endl;
+                    break;
+                }
             }
             if (!frameComplete) break;
         }
