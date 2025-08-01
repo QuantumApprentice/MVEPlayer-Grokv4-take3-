@@ -307,12 +307,13 @@ bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<
     }
     videoBuffer.resize(width * height * count);
     prevVideoBuffer.resize(width * height * count);
+    std::fill(videoBuffer.begin(), videoBuffer.end(), 0);
+    std::fill(prevVideoBuffer.begin(), prevVideoBuffer.end(), 0);
     videoDecoder = std::make_unique<MVEVideoDecoder>(videoBuffer, prevVideoBuffer, decodingMap, width, height);
     std::cout << "Video buffers init: " << width << "x" << height << ", count=" << count << ", true-color=" << true_color << std::endl;
 
     if (!window) {
-        int scale = 4; // Scale up for visibility (e.g., 80x40 -> 320x160)
-        window = SDL_CreateWindow("MVE Player", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width * scale, height * scale, 0);
+        window = SDL_CreateWindow("MVE Player", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height, SDL_WINDOW_RESIZABLE);
         if (!window) {
             std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << std::endl;
             return true;
@@ -322,7 +323,7 @@ bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<
             std::cerr << "SDL_CreateRenderer failed: " << SDL_GetError() << std::endl;
             return true;
         }
-        SDL_RenderSetScale(renderer, scale, scale); // Scale rendering
+        SDL_RenderSetLogicalSize(renderer, width, height);
         texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, width, height);
         if (!texture) {
             std::cerr << "SDL_CreateTexture failed: " << SDL_GetError() << std::endl;
