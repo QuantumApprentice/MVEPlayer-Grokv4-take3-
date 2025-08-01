@@ -1,38 +1,48 @@
 #ifndef MVE_PARSER_H
 #define MVE_PARSER_H
 
-#include <cstdint>
 #include <fstream>
 #include <vector>
-#include <iostream>
-#include <iomanip>
-#include <optional>
 #include <array>
-#include <string>
 #include <memory>
-#include "MVEVideoDecoder.h"
+#include <optional>
+#include <string>
+#include <sstream>
+#include <iomanip>
+#include <SDL2/SDL.h>
 
-// Helper function declarations
-std::optional<uint16_t> readU16(std::ifstream& file);
-std::optional<uint8_t> readU8(std::ifstream& file);
-std::optional<uint32_t> readU32(std::ifstream& file);
-std::optional<std::vector<uint8_t>> readBytes(std::ifstream& file, size_t count);
+class MVEVideoDecoder;
 
 class MVEParser {
 private:
     std::ifstream file;
-    std::vector<uint8_t> videoBuffer;  // Current video frame buffer (paletted pixels)
-    std::vector<uint8_t> prevVideoBuffer;  // Previous frame for delta coding
-    std::vector<uint8_t> audioBuffer;  // Decompressed audio samples
-    std::array<uint8_t, 256 * 3> palette;  // RGB palette (3 bytes per entry)
-    std::vector<uint8_t> decodingMap;  // Decoding map for video blocks (packed nibbles)
-    uint16_t width = 0, height = 0;  // Video dimensions
-    uint32_t audioSampleRate = 0;  // Audio params
-    bool audioStereo = false, audio16Bit = false, audioCompressed = false;
-    uint32_t timerRate = 0;  // Timer for FPS
-    std::unique_ptr<MVEVideoDecoder> videoDecoder;  // Video decoder instance, deferred initialization
+    std::vector<uint8_t> videoBuffer;
+    std::vector<uint8_t> prevVideoBuffer;
+    std::vector<uint8_t> decodingMap;
+    std::array<uint8_t, 256 * 3> palette;
+    std::vector<uint8_t> audioBuffer;
+    uint16_t width = 0;
+    uint16_t height = 0;
+    uint16_t audioSampleRate = 0;
+    bool audioStereo = false;
+    bool audio16Bit = false;
+    bool audioCompressed = false;
+    uint32_t timerRate = 0;
+    uint32_t frameDelayMs = 66; // Default ~15 fps
+    size_t frameNumber = 0;
 
+    std::unique_ptr<MVEVideoDecoder> videoDecoder;
+
+    SDL_Window* window = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    SDL_Texture* texture = nullptr;
+    SDL_Palette* sdlPalette = nullptr;
+    SDL_Color sdlColors[256];
+
+    bool processChunkData(const std::vector<uint8_t>& chunkData);
     bool processOpcode(uint16_t opcodeLength, uint8_t opcodeType, uint8_t version, const std::vector<uint8_t>& opcodeData);
+
+    // Opcode handlers
     bool handleOpcodeEndOfStream(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeEndOfChunk(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeCreateTimer(uint8_t version, const std::vector<uint8_t>& data);
@@ -51,19 +61,23 @@ private:
     bool handleOpcodeUnknown10(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeUnknown13(uint8_t version, const std::vector<uint8_t>& data);
     bool handleOpcodeUnknown15(uint8_t version, const std::vector<uint8_t>& data);
-    bool processChunkData(const std::vector<uint8_t>& chunkData);
 
-public:
-    MVEParser(const std::string& filename);
-    bool isOpen() const;
-    bool parseHeader();
-    void parseChunks();
+    // Chunk processors
     bool processChunkInitializeAudio(const std::vector<uint8_t>& data);
     bool processChunkAudioOnly(const std::vector<uint8_t>& data);
     bool processChunkInitializeVideo(const std::vector<uint8_t>& data);
     bool processChunkVideo(const std::vector<uint8_t>& data);
     bool processChunkShutdown(const std::vector<uint8_t>& data);
     bool processChunkEnd(const std::vector<uint8_t>& data);
+
+public:
+    MVEParser(const std::string& filename);
+    ~MVEParser();
+
+    bool isOpen() const;
+    bool parseHeader();
+    void parseChunks();
+
     const std::vector<uint8_t>& getVideoBuffer() const;
     const std::vector<uint8_t>& getAudioBuffer() const;
     const std::array<uint8_t, 256 * 3>& getPalette() const;

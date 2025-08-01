@@ -1,4 +1,8 @@
 #include "MVEParser.h"
+#include "MVEVideoDecoder.h"
+#include <iostream>
+#include <iomanip>
+#include <cstring>
 
 // Helper function definitions
 std::optional<uint16_t> readU16(std::ifstream& file) {
@@ -41,8 +45,25 @@ std::optional<std::vector<uint8_t>> readBytes(std::ifstream& file, size_t count)
     return data;
 }
 
-MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::binary) {
+MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::binary), frameDelayMs(66), frameNumber(0) {
     file.seekg(0, std::ios::beg);
+    if (SDL_Init(SDL_INIT_VIDEO) < 0) {
+        std::cerr << "SDL_Init failed: " << SDL_GetError() << std::endl;
+        // Continue without display
+    } else {
+        sdlPalette = SDL_AllocPalette(256);
+        if (!sdlPalette) {
+            std::cerr << "SDL_AllocPalette failed: " << SDL_GetError() << std::endl;
+        }
+    }
+}
+
+MVEParser::~MVEParser() {
+    if (texture) SDL_DestroyTexture(texture);
+    if (renderer) SDL_DestroyRenderer(renderer);
+    if (window) SDL_DestroyWindow(window);
+    if (sdlPalette) SDL_FreePalette(sdlPalette);
+    SDL_Quit();
 }
 
 bool MVEParser::isOpen() const {
@@ -231,9 +252,10 @@ bool MVEParser::handleOpcodeEndOfChunk(uint8_t version, const std::vector<uint8_
 
 bool MVEParser::handleOpcodeCreateTimer(uint8_t version, const std::vector<uint8_t>& data) {
     if (data.size() != 6) return false;
-    timerRate = *reinterpret_cast<const uint32_t*>(data.data());
-    uint16_t subdiv = *reinterpret_cast<const uint16_t*>(data.data() + 4);
-    std::cout << "Timer created: rate=" << timerRate << ", subdiv=" << subdiv << std::endl;
+    uint32_t timerRate = *reinterpret_cast<const uint32_t*>(data.data());
+    uint16_t timerSubdiv = *reinterpret_cast<const uint16_t*>(data.data() + 4);
+    frameDelayMs = (timerRate * timerSubdiv) / 1000; // us to ms
+    std::cout << "Timer created: rate=" << timerRate << ", subdiv=" << timerSubdiv << ", delay_ms=" << frameDelayMs << std::endl;
     return true;
 }
 
@@ -269,6 +291,8 @@ bool MVEParser::handleOpcodeStartStopAudio(uint8_t version, const std::vector<ui
 }
 
 bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<uint8_t>& data) {
+    uint16_t count = 1;
+    bool true_color = false;
     if (version == 0) {
         if (data.size() != 4) return false;
         width = *reinterpret_cast<const uint16_t*>(data.data());
@@ -277,17 +301,39 @@ bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<
         if (data.size() != 6) return false;
         width = *reinterpret_cast<const uint16_t*>(data.data());
         height = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+        count = *reinterpret_cast<const uint16_t*>(data.data() + 4);
     } else if (version == 2) {
         if (data.size() != 8) return false;
         width = *reinterpret_cast<const uint16_t*>(data.data());
         height = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+        count = *reinterpret_cast<const uint16_t*>(data.data() + 4);
+        true_color = *reinterpret_cast<const uint16_t*>(data.data() + 6) != 0;
     } else {
         return false;
     }
-    videoBuffer.resize(width * height);
-    prevVideoBuffer.resize(width * height);
+    videoBuffer.resize(width * height * count);
+    prevVideoBuffer.resize(width * height * count);
     videoDecoder = std::make_unique<MVEVideoDecoder>(videoBuffer, prevVideoBuffer, decodingMap, width, height);
-    std::cout << "Video buffers init: " << width << "x" << height << std::endl;
+    std::cout << "Video buffers init: " << width << "x" << height << ", count=" << count << ", true-color=" << true_color << std::endl;
+
+    if (!window) {
+        window = SDL_CreateWindow("MVE Player", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height, 0);
+        if (!window) {
+            std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << std::endl;
+            return true;
+        }
+        renderer = SDL_CreateRenderer(window, -1, 0);
+        if (!renderer) {
+            std::cerr << "SDL_CreateRenderer failed: " << SDL_GetError() << std::endl;
+            return true;
+        }
+        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, width, height);
+        if (!texture) {
+            std::cerr << "SDL_CreateTexture failed: " << SDL_GetError() << std::endl;
+            return true;
+        }
+    }
+
     return true;
 }
 
@@ -298,6 +344,7 @@ bool MVEParser::handleOpcodeUnknown06(uint8_t version, const std::vector<uint8_t
 
 bool MVEParser::handleOpcodeSendBufferToDisplay(uint8_t version, const std::vector<uint8_t>& data) {
     uint16_t palStart, palCount;
+    uint16_t unknown = 0;
     if (version == 0) {
         if (data.size() != 4) return false;
         palStart = *reinterpret_cast<const uint16_t*>(data.data());
@@ -306,11 +353,54 @@ bool MVEParser::handleOpcodeSendBufferToDisplay(uint8_t version, const std::vect
         if (data.size() != 6) return false;
         palStart = *reinterpret_cast<const uint16_t*>(data.data());
         palCount = *reinterpret_cast<const uint16_t*>(data.data() + 2);
+        unknown = *reinterpret_cast<const uint16_t*>(data.data() + 4);
     } else {
         return false;
     }
+
     std::swap(videoBuffer, prevVideoBuffer);
-    std::cout << "Send to display: palette " << palStart << "-" << (palStart + palCount - 1) << std::endl;
+    std::cout << "Send to display: palette " << palStart << "--" << (palStart + palCount - 1) << std::endl;
+
+    if (texture && renderer && window) {
+        // Lock texture
+        void* pixels;
+        int pitch;
+        if (SDL_LockTexture(texture, nullptr, &pixels, &pitch) == 0) {
+            for (uint16_t y = 0; y < height; ++y) {
+                uint32_t* rowPixels = static_cast<uint32_t*>(pixels) + y * (pitch / 4);
+                for (uint16_t x = 0; x < width; ++x) {
+                    uint8_t index = prevVideoBuffer[y * width + x];
+                    SDL_Color color = sdlColors[index];
+                    rowPixels[x] = (color.a << 24) | (color.b << 16) | (color.g << 8) | color.r; // ABGR for RGBA8888? Wait, SDL_PIXELFORMAT_RGBA8888 is R G B A
+                    // Correct: (color.r << 24) | (color.g << 16) | (color.b << 8) | color.a;
+                    rowPixels[x] = (color.r << 24) | (color.g << 16) | (color.b << 8) | color.a;
+                }
+            }
+            SDL_UnlockTexture(texture);
+        } else {
+            std::cerr << "SDL_LockTexture failed: " << SDL_GetError() << std::endl;
+        }
+
+        // Render
+        SDL_RenderClear(renderer);
+        SDL_RenderCopy(renderer, texture, nullptr, nullptr);
+        SDL_RenderPresent(renderer);
+
+        // Delay for frame rate
+        SDL_Delay(frameDelayMs);
+
+        // Handle events (quit)
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)) {
+                std::cout << "User quit requested" << std::endl;
+                // Could set a flag to stop parsing, but for now, continue
+            }
+        }
+
+        std::cout << "Displayed frame " << frameNumber++ << std::endl;
+    }
+
     return true;
 }
 
@@ -367,6 +457,13 @@ bool MVEParser::handleOpcodeSetPalette(uint8_t version, const std::vector<uint8_
     const uint8_t* palData = data.data() + 4;
     if (palStart + palCount > 256 || (data.size() - 4) != palCount * 3) return false;
     std::copy(palData, palData + palCount * 3, palette.begin() + palStart * 3);
+    for (uint16_t i = 0; i < palCount; ++i) {
+        size_t idx = palStart + i;
+        sdlColors[idx].r = palette[idx * 3 + 0] * 4;
+        sdlColors[idx].g = palette[idx * 3 + 1] * 4;
+        sdlColors[idx].b = palette[idx * 3 + 2] * 4;
+        sdlColors[idx].a = 255;
+    }
     std::cout << "Palette set: start=" << palStart << ", count=" << palCount << std::endl;
     return true;
 }
@@ -384,6 +481,10 @@ bool MVEParser::handleOpcodeSetPaletteCompressed(uint8_t version, const std::vec
                 palette[idx * 3 + 0] = data[offset++];
                 palette[idx * 3 + 1] = data[offset++];
                 palette[idx * 3 + 2] = data[offset++];
+                sdlColors[idx].r = palette[idx * 3 + 0] * 4;
+                sdlColors[idx].g = palette[idx * 3 + 1] * 4;
+                sdlColors[idx].b = palette[idx * 3 + 2] * 4;
+                sdlColors[idx].a = 255;
             }
         }
     }
