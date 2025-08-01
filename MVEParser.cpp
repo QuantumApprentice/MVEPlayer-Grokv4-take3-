@@ -309,6 +309,8 @@ bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<
     } else {
         return false;
     }
+    width  *= 8;
+    height *= 8;
     std::cout << "Raw video init: width=" << width << ", height=" << height << ", count=" << count << ", true-color=" << true_color << std::endl;
     videoBuffer.resize(width * height * count);
     prevVideoBuffer.resize(width * height * count);
@@ -450,7 +452,8 @@ bool MVEParser::handleOpcodeInitVideoMode(uint8_t version, const std::vector<uin
     }
     uint16_t xRes = *reinterpret_cast<const uint16_t*>(data.data());
     uint16_t yRes = *reinterpret_cast<const uint16_t*>(data.data() + 2);
-    std::cout << "Video mode: " << xRes << "x" << yRes << std::endl;
+    uint16_t flags = *reinterpret_cast<const uint16_t*>(data.data() + 4);
+    std::cout << "Video mode: " << xRes << "x" << yRes << ", flags=0x" << std::hex << flags << std::dec << std::endl;
     return true;
 }
 
