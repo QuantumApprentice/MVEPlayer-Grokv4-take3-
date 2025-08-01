@@ -52,15 +52,17 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
     size_t dataOffset = 0;
     uint8_t block[64];  // 8x8 block buffer
     size_t frameCount = 0;
+    const size_t maxFrames = 10000; // Prevent runaway decoding
 
-    while (dataOffset < data.size()) {
+    while (dataOffset < data.size() && frameCount < maxFrames) {
         std::cout << "Decoding frame " << frameCount << std::endl;
         size_t frameStartOffset = dataOffset;
         bool frameComplete = true;
+        size_t blocksProcessed = 0;
 
         uint16_t col = 0;
         uint16_t row = 0;
-        while (row < height / 8 && dataOffset <= data.size()) { // Allow dataOffset == data.size() for empty frames
+        while (row < height / 8 && dataOffset < data.size()) {
             if (col >= width / 8) {
                 col = 0;
                 ++row;
@@ -73,6 +75,28 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
 
             std::cout << "Decoding block (" << col << "," << row << "), code=0x" << std::hex << static_cast<int>(code) << std::dec;
             size_t blockStartOffset = dataOffset;
+
+            // Minimum bytes required for each encoding (except 0x0 and 0x1)
+            size_t minBytesRequired = 0;
+            switch (code) {
+                case 0x02: case 0x03: case 0x04: minBytesRequired = 1; break;
+                case 0x05: case 0x07: case 0x0F: minBytesRequired = 2; break;
+                case 0x08: minBytesRequired = (dataOffset + 2 < data.size() && data[dataOffset] <= data[dataOffset + 1]) ? 14 : 10; break;
+                case 0x09: minBytesRequired = (dataOffset + 4 < data.size() && data[dataOffset] <= data[dataOffset + 1] && data[dataOffset + 2] <= data[dataOffset + 3]) ? 20 : 12; break;
+                case 0x0A: minBytesRequired = (dataOffset + 4 < data.size() && data[dataOffset] <= data[dataOffset + 1]) ? 24 : 20; break;
+                case 0x0B: minBytesRequired = 64; break;
+                case 0x0C: minBytesRequired = 16; break;
+                case 0x0D: minBytesRequired = 4; break;
+                case 0x0E: minBytesRequired = 1; break;
+                case 0x00: case 0x01: case 0x06: minBytesRequired = 0; break;
+                default: minBytesRequired = 0; break;
+            }
+
+            if (code != 0x00 && code != 0x01 && code != 0x06 && dataOffset + minBytesRequired > data.size()) {
+                std::cout << " (insufficient data for code 0x" << std::hex << static_cast<int>(code) << ", required " << std::dec << minBytesRequired << " bytes)" << std::endl;
+                frameComplete = false;
+                break;
+            }
 
             switch (code) {
                 case 0x00: {
@@ -92,11 +116,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x02: {
-                    if (dataOffset + 1 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (motion new, insufficient data)" << std::endl;
-                        break;
-                    }
                     uint8_t B = data[dataOffset++];
                     int x_offset, y_offset;
                     if (B < 56) {
@@ -121,11 +140,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x03: {
-                    if (dataOffset + 1 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (motion new neg, insufficient data)" << std::endl;
-                        break;
-                    }
                     uint8_t B = data[dataOffset++];
                     int x_offset, y_offset;
                     if (B < 56) {
@@ -150,11 +164,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x04: {
-                    if (dataOffset + 1 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (motion prev, insufficient data)" << std::endl;
-                        break;
-                    }
                     uint8_t B = data[dataOffset++];
                     int x_offset = -8 + (B & 0x0F);
                     int y_offset = -8 + (B >> 4);
@@ -173,11 +182,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x05: {
-                    if (dataOffset + 2 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (motion prev large, insufficient data)" << std::endl;
-                        break;
-                    }
                     int8_t x_offset = static_cast<int8_t>(data[dataOffset++]);
                     int8_t y_offset = static_cast<int8_t>(data[dataOffset++]);
                     for (uint16_t j = 0; j < 8; ++j) {
@@ -200,19 +204,9 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x07: {
-                    if (dataOffset + 2 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (pattern 2 pixels, insufficient data)" << std::endl;
-                        break;
-                    }
                     uint8_t p0 = data[dataOffset++];
                     uint8_t p1 = data[dataOffset++];
                     if (p0 <= p1) {
-                        if (dataOffset + 8 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 2 pixels, insufficient data for bits)" << std::endl;
-                            break;
-                        }
                         for (int j = 0; j < 8; ++j) {
                             uint8_t bits = data[dataOffset++];
                             for (int i = 0; i < 8; ++i) {
@@ -220,11 +214,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                             }
                         }
                     } else {
-                        if (dataOffset + 2 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 2 pixels, insufficient data for bits)" << std::endl;
-                            break;
-                        }
                         uint8_t b0 = data[dataOffset++];
                         uint8_t b1 = data[dataOffset++];
                         for (int j = 0; j < 8; j += 2) {
@@ -245,20 +234,9 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x08: {
-                    if (dataOffset + 2 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (pattern 2x2 quad, insufficient data)" << std::endl;
-                        break;
-                    }
                     uint8_t p0 = data[dataOffset++];
                     uint8_t p1 = data[dataOffset++];
                     if (p0 <= p1) {
-                        if (dataOffset + 14 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 2x2 quad, insufficient data for quads)" << std::endl;
-                            break;
-                        }
-                        // Top-left: P0 P1, B0 B1
                         uint8_t b0 = data[dataOffset++];
                         uint8_t b1 = data[dataOffset++];
                         uint16_t bits_tl = (b0 << 8) | b1;
@@ -269,7 +247,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                                 block[j * 8 + i] = val;
                             }
                         }
-                        // Bottom-left: P2 P3, B2 B3
                         uint8_t p2 = data[dataOffset++];
                         uint8_t p3 = data[dataOffset++];
                         b0 = data[dataOffset++];
@@ -282,7 +259,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                                 block[(j + 4) * 8 + i] = val;
                             }
                         }
-                        // Top-right: P4 P5, B4 B5
                         uint8_t p4 = data[dataOffset++];
                         uint8_t p5 = data[dataOffset++];
                         b0 = data[dataOffset++];
@@ -295,7 +271,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                                 block[j * 8 + (i + 4)] = val;
                             }
                         }
-                        // Bottom-right: P6 P7, B6 B7
                         uint8_t p6 = data[dataOffset++];
                         uint8_t p7 = data[dataOffset++];
                         b0 = data[dataOffset++];
@@ -309,11 +284,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                             }
                         }
                     } else {
-                        if (dataOffset + 10 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 2x2 quad, insufficient data for split)" << std::endl;
-                            break;
-                        }
                         uint8_t bits_left[4];
                         for (int i = 0; i < 4; ++i) bits_left[i] = data[dataOffset++];
                         uint8_t p2 = data[dataOffset++];
@@ -352,19 +322,9 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x09: {
-                    if (dataOffset + 4 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (pattern 4 pixels, insufficient data)" << std::endl;
-                        break;
-                    }
                     uint8_t pixels[4];
                     for (int i = 0; i < 4; ++i) pixels[i] = data[dataOffset++];
                     if (pixels[0] <= pixels[1] && pixels[2] <= pixels[3]) {
-                        if (dataOffset + 16 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 4 pixels, insufficient data for bits)" << std::endl;
-                            break;
-                        }
                         for (int j = 0; j < 8; ++j) {
                             for (int i = 0; i < 8; ++i) {
                                 int byte_idx = (j * 8 + i) / 4;
@@ -376,11 +336,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                         }
                         dataOffset += 16;
                     } else if (pixels[0] <= pixels[1]) {
-                        if (dataOffset + 4 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 4 pixels, insufficient data for bits)" << std::endl;
-                            break;
-                        }
                         for (int j = 0; j < 8; j += 2) {
                             for (int i = 0; i < 8; i += 2) {
                                 int byte_idx = (j / 2) * 2 + (i / 4);
@@ -395,11 +350,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                         }
                         dataOffset += 4;
                     } else if (pixels[2] <= pixels[3]) {
-                        if (dataOffset + 8 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 4 pixels, insufficient data for bits)" << std::endl;
-                            break;
-                        }
                         for (int j = 0; j < 8; ++j) {
                             for (int i = 0; i < 4; ++i) {
                                 int byte_idx = j * 2 + (i / 2);
@@ -412,11 +362,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                         }
                         dataOffset += 8;
                     } else {
-                        if (dataOffset + 8 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 4 pixels, insufficient data for bits)" << std::endl;
-                            break;
-                        }
                         for (int j = 0; j < 4; ++j) {
                             for (int i = 0; i < 8; ++i) {
                                 int byte_idx = j * 2 + (i / 4);
@@ -435,19 +380,9 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x0A: {
-                    if (dataOffset + 4 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (pattern 4x4 quad, insufficient data)" << std::endl;
-                        break;
-                    }
                     uint8_t pixels[4];
                     for (int i = 0; i < 4; ++i) pixels[i] = data[dataOffset++];
                     if (pixels[0] <= pixels[1]) {
-                        if (dataOffset + 16 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 4x4 quad, insufficient data for quads)" << std::endl;
-                            break;
-                        }
                         for (int quad = 0; quad < 4; ++quad) {
                             uint8_t quad_pixels[4];
                             for (int i = 0; i < 4; ++i) quad_pixels[i] = data[dataOffset++];
@@ -464,11 +399,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                             }
                         }
                     } else {
-                        if (dataOffset + 12 > data.size()) {
-                            frameComplete = false;
-                            std::cout << " (pattern 4x4 quad, insufficient data for split)" << std::endl;
-                            break;
-                        }
                         uint16_t bits_left[4];
                         for (int i = 0; i < 4; ++i) bits_left[i] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + i * 2]);
                         dataOffset += 8;
@@ -505,11 +435,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x0B: {
-                    if (dataOffset + 64 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (raw 64, insufficient data)" << std::endl;
-                        break;
-                    }
                     std::copy(data.data() + dataOffset, data.data() + dataOffset + 64, block);
                     dataOffset += 64;
                     copyBlockToBuffer(x, y, block);
@@ -518,11 +443,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x0C: {
-                    if (dataOffset + 16 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (raw 16, insufficient data)" << std::endl;
-                        break;
-                    }
                     for (int j = 0; j < 8; j += 2) {
                         for (int i = 0; i < 8; i += 2) {
                             uint8_t pixel = data[dataOffset++];
@@ -538,11 +458,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x0D: {
-                    if (dataOffset + 4 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (raw 4, insufficient data)" << std::endl;
-                        break;
-                    }
                     for (int j = 0; j < 8; j += 4) {
                         for (int i = 0; i < 8; i += 4) {
                             uint8_t pixel = data[dataOffset++];
@@ -559,11 +474,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x0E: {
-                    if (dataOffset + 1 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (solid, used 0 bytes)" << std::endl;
-                        break;
-                    }
                     uint8_t pixel = data[dataOffset++];
                     std::fill_n(block, 64, pixel);
                     copyBlockToBuffer(x, y, block);
@@ -572,11 +482,6 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                     break;
                 }
                 case 0x0F: {
-                    if (dataOffset + 2 > data.size()) {
-                        frameComplete = false;
-                        std::cout << " (checkerboard, used 0 bytes)" << std::endl;
-                        break;
-                    }
                     uint8_t p0 = data[dataOffset++];
                     uint8_t p1 = data[dataOffset++];
                     for (int j = 0; j < 8; ++j) {
@@ -596,18 +501,25 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                 }
             }
             if (!frameComplete) break;
+            blocksProcessed++;
         }
         if (frameComplete) {
             size_t bytesUsed = dataOffset - frameStartOffset;
-            std::cout << "Frame " << frameCount << " decoded, used " << bytesUsed << " bytes" << std::endl;
+            std::cout << "Frame " << frameCount << " decoded, used " << bytesUsed << " bytes, processed " << blocksProcessed << " blocks" << std::endl;
             std::swap(videoBuffer, prevVideoBuffer);
             ++frameCount;
-            if (dataOffset == frameStartOffset && dataOffset < data.size()) {
-                std::cerr << "handleOpcodeVideoData: No data consumed for frame " << frameCount << ", advancing offset to avoid stall" << std::endl;
-                dataOffset++; // Advance to prevent infinite loop
+            // Check if remaining data is insufficient for any non-zero-byte encoding
+            size_t remainingBytes = data.size() - dataOffset;
+            if (remainingBytes > 0 && remainingBytes < 1) { // 1 is the minimum for codes 0x02, 0x03, 0x04, 0x0E
+                std::cerr << "handleOpcodeVideoData: Remaining " << remainingBytes << " bytes insufficient for further decoding, stopping" << std::endl;
+                break;
             }
         } else {
             std::cout << "Incomplete frame " << frameCount << ", stopping" << std::endl;
+            break;
+        }
+        if (frameCount >= maxFrames) {
+            std::cerr << "handleOpcodeVideoData: Maximum frame limit (" << maxFrames << ") reached, stopping to prevent infinite loop" << std::endl;
             break;
         }
     }

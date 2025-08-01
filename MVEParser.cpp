@@ -143,13 +143,14 @@ void MVEParser::parseChunks() {
                 }
                 break;
             default:
-                std::cerr << "Unknown chunk type: 0x" << std::hex << chunkType << std::endl;
-                continue;
+                std::cerr << "Unknown chunk type: 0x" << std::hex << chunkType << " at position " << chunkStartPos << ", skipping" << std::endl;
+                continue; // Skip unknown chunks
         }
         if (!success) {
-            std::cerr << "Failed processing chunk 0x" << std::hex << chunkType << " at position " << chunkStartPos << std::endl;
-            break;
+            std::cerr << "Failed processing chunk 0x" << std::hex << chunkType << " at position " << chunkStartPos << ", continuing to next chunk" << std::endl;
+            continue; // Continue to next chunk on failure
         }
+        std::cout << "Chunk 0x" << std::hex << chunkType << " processed successfully at position " << chunkStartPos << std::endl;
     }
     if (file.eof()) {
         std::cout << "parseChunks: Parsing completed, reached end of file" << std::endl;
