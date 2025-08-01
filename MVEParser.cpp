@@ -458,6 +458,40 @@ bool MVEParser::handleOpcodeCreateGradient(uint8_t version, const std::vector<ui
     if (data.size() != 6) return false;
     uint8_t baseRB = data[0], numR_RB = data[1], numB_RB = data[2];
     uint8_t baseRG = data[3], numR_RG = data[4], numG_RG = data[5];
+    if (numR_RB * numB_RB > 0) {
+        int idx = baseRB;
+        for (int r = 0; r < numR_RB; ++r) {
+            uint8_t red = (63 * r) / (numR_RB - 1);
+            for (int b = 0; b < numB_RB; ++b) {
+                uint8_t blue = (39 * b) / (numB_RB - 1);
+                palette[idx * 3 + 0] = red;
+                palette[idx * 3 + 1] = 0;
+                palette[idx * 3 + 2] = blue;
+                sdlColors[idx].r = red * 4;
+                sdlColors[idx].g = 0;
+                sdlColors[idx].b = blue * 4;
+                sdlColors[idx].a = 255;
+                ++idx;
+            }
+        }
+    }
+    if (numR_RG * numG_RG > 0) {
+        int idx = baseRG;
+        for (int r = 0; r < numR_RG; ++r) {
+            uint8_t red = (63 * r) / (numR_RG - 1);
+            for (int g = 0; g < numG_RG; ++g) {
+                uint8_t green = (39 * g) / (numG_RG - 1);
+                palette[idx * 3 + 0] = red;
+                palette[idx * 3 + 1] = green;
+                palette[idx * 3 + 2] = 0;
+                sdlColors[idx].r = red * 4;
+                sdlColors[idx].g = green * 4;
+                sdlColors[idx].b = 0;
+                sdlColors[idx].a = 255;
+                ++idx;
+            }
+        }
+    }
     std::cout << "Gradient create: RB base=" << static_cast<int>(baseRB) << ", RG base=" << static_cast<int>(baseRG) << std::endl;
     return true;
 }
