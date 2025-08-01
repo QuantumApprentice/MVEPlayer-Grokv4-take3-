@@ -49,6 +49,7 @@ MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::bin
     file.seekg(0, std::ios::beg);
     if (SDL_Init(SDL_INIT_VIDEO) < 0) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << std::endl;
+        // Continue without display
     }
     for (int i = 0; i < 256; ++i) {
         sdlColors[i].r = sdlColors[i].g = sdlColors[i].b = 0;
@@ -308,6 +309,7 @@ bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<
     } else {
         return false;
     }
+    std::cout << "Raw video init: width=" << width << ", height=" << height << ", count=" << count << ", true-color=" << true_color << std::endl;
     videoBuffer.resize(width * height * count);
     prevVideoBuffer.resize(width * height * count);
     std::fill(videoBuffer.begin(), videoBuffer.end(), 0);
@@ -374,7 +376,41 @@ bool MVEParser::handleOpcodeSendBufferToDisplay(uint8_t version, const std::vect
     }
 
     if (texture && renderer && window) {
-        // ... (existing pixel copy, render, delay, events)
+        // Lock texture
+        void* pixels;
+        int pitch;
+        if (SDL_LockTexture(texture, nullptr, &pixels, &pitch) == 0) {
+            for (uint16_t y = 0; y < height; ++y) {
+                uint32_t* rowPixels = static_cast<uint32_t*>(static_cast<void*>(static_cast<char*>(pixels) + y * pitch));
+                for (uint16_t x = 0; x < width; ++x) {
+                    uint8_t index = prevVideoBuffer[y * width + x];
+                    SDL_Color color = sdlColors[index];
+                    rowPixels[x] = (color.r << 24) | (color.g << 16) | (color.b << 8) | color.a;
+                }
+            }
+            SDL_UnlockTexture(texture);
+        } else {
+            std::cerr << "SDL_LockTexture failed: " << SDL_GetError() << std::endl;
+        }
+
+        // Render
+        SDL_RenderClear(renderer);
+        SDL_RenderCopy(renderer, texture, nullptr, nullptr);
+        SDL_RenderPresent(renderer);
+
+        // Delay for frame rate
+        SDL_Delay(frameDelayMs);
+
+        // Handle events (quit)
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE)) {
+                std::cout << "User quit requested" << std::endl;
+                // Could set a flag to stop parsing, but for now, continue
+            }
+        }
+
+        std::cout << "Displayed frame " << frameNumber++ << std::endl;
     }
 
     return true;
