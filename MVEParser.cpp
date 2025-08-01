@@ -95,30 +95,37 @@ bool MVEParser::parseHeader() {
 }
 
 void MVEParser::parseChunks() {
-    while (true) {
+    while (file.good() && !file.eof()) {
+        std::streampos chunkStartPos = file.tellg();
         auto optChunkLen = readU16(file);
         if (!optChunkLen) {
-            std::cerr << "parseChunks: Failed to read chunk length" << std::endl;
+            if (file.eof()) {
+                std::cout << "parseChunks: Reached end of file at position " << chunkStartPos << std::endl;
+            } else {
+                std::cerr << "parseChunks: Failed to read chunk length at position " << chunkStartPos << std::endl;
+            }
             break;
         }
         uint16_t chunkLen = *optChunkLen;
 
         auto optChunkType = readU16(file);
         if (!optChunkType) {
-            std::cerr << "parseChunks: Failed to read chunk type" << std::endl;
-            return;
+            std::cerr << "parseChunks: Failed to read chunk type at position " << file.tellg() << std::endl;
+            break;
         }
         uint16_t chunkType = *optChunkType;
 
+        std::cout << "Processing chunk type 0x" << std::hex << chunkType << ", length " << std::dec << chunkLen << " at position " << chunkStartPos << std::endl;
+
         auto optChunkData = readBytes(file, chunkLen);
         if (!optChunkData) {
-            std::cerr << "parseChunks: Incomplete chunk data, expected " << chunkLen << " bytes" << std::endl;
-            return;
+            std::cerr << "parseChunks: Incomplete chunk data, expected " << chunkLen << " bytes at position " << file.tellg() << std::endl;
+            break;
         }
         std::vector<uint8_t> chunkData = std::move(*optChunkData);
         if (chunkData.size() != chunkLen) {
             std::cerr << "parseChunks: Chunk data size mismatch, expected " << chunkLen << ", got " << chunkData.size() << std::endl;
-            return;
+            break;
         }
 
         bool success = false;
@@ -128,23 +135,35 @@ void MVEParser::parseChunks() {
             case 0x0002: success = processChunkInitializeVideo(chunkData); break;
             case 0x0003: success = processChunkVideo(chunkData); break;
             case 0x0004: success = processChunkShutdown(chunkData); break;
-            case 0x0005: success = processChunkEnd(chunkData); break;
+            case 0x0005:
+                success = processChunkEnd(chunkData);
+                if (success) {
+                    std::cout << "parseChunks: End chunk encountered, stopping parsing" << std::endl;
+                    return; // Explicitly stop after end chunk
+                }
+                break;
             default:
                 std::cerr << "Unknown chunk type: 0x" << std::hex << chunkType << std::endl;
                 continue;
         }
         if (!success) {
-            std::cerr << "Failed processing chunk 0x" << std::hex << chunkType << std::endl;
-            return;
+            std::cerr << "Failed processing chunk 0x" << std::hex << chunkType << " at position " << chunkStartPos << std::endl;
+            break;
         }
+    }
+    if (file.eof()) {
+        std::cout << "parseChunks: Parsing completed, reached end of file" << std::endl;
+    } else if (!file.good()) {
+        std::cerr << "parseChunks: File stream error at position " << file.tellg() << std::endl;
     }
 }
 
 bool MVEParser::processChunkData(const std::vector<uint8_t>& chunkData) {
     size_t offset = 0;
+    size_t totalConsumed = 0;
     while (offset < chunkData.size()) {
         if (offset + 4 > chunkData.size()) {
-            std::cerr << "processChunkData: Insufficient data for opcode header at offset " << offset << std::endl;
+            std::cerr << "processChunkData: Insufficient data for opcode header at offset " << offset << ", chunk size " << chunkData.size() << std::endl;
             return false;
         }
         uint16_t dataLen = *reinterpret_cast<const uint16_t*>(chunkData.data() + offset);
@@ -155,12 +174,17 @@ bool MVEParser::processChunkData(const std::vector<uint8_t>& chunkData) {
         uint8_t opType = chunkData[offset + 2];
         uint8_t opVer = chunkData[offset + 3];
         std::vector<uint8_t> opData(chunkData.begin() + offset + 4, chunkData.begin() + offset + 4 + dataLen);
-        std::cout << "Processing opcode 0x" << std::hex << static_cast<int>(opType) << ", version " << static_cast<int>(opVer) << ", data length " << std::dec << dataLen << ", data size " << opData.size() << std::endl;
+        std::cout << "Processing opcode 0x" << std::hex << static_cast<int>(opType) << ", version " << static_cast<int>(opVer) << ", data length " << std::dec << dataLen << ", offset " << offset << std::endl;
         if (!processOpcode(dataLen + 4, opType, opVer, opData)) {
             std::cerr << "processChunkData: Failed to process opcode 0x" << std::hex << static_cast<int>(opType) << " at offset " << offset << std::endl;
             return false;
         }
         offset += 4 + dataLen;
+        totalConsumed += 4 + dataLen;
+    }
+    if (offset != chunkData.size()) {
+        std::cerr << "processChunkData: Chunk data size mismatch, consumed " << totalConsumed << " bytes, expected " << chunkData.size() << std::endl;
+        return false;
     }
     return true;
 }

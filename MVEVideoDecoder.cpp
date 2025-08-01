@@ -25,10 +25,10 @@ bool MVEVideoDecoder::handleOpcodeSetDecodingMap(uint8_t version, const std::vec
         std::cerr << "handleOpcodeSetDecodingMap: Expected at least " << expectedMapSize << " bytes, got " << data.size() << std::endl;
         return false;
     }
-    if (data.size() != expectedMapSize) {
-        std::cerr << "handleOpcodeSetDecodingMap: Warning: Expected " << expectedMapSize << " bytes, got " << data.size() << ", truncating to expected size" << std::endl;
-    }
     decodingMap.assign(data.begin(), data.begin() + expectedMapSize);
+    if (data.size() > expectedMapSize) {
+        std::cerr << "handleOpcodeSetDecodingMap: Warning: Received " << data.size() << " bytes, using only " << expectedMapSize << " bytes" << std::endl;
+    }
     std::cout << "Decoding map set, size: " << decodingMap.size() << ", first bytes: ";
     for (size_t i = 0; i < std::min(decodingMap.size(), size_t(8)); ++i) {
         std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(decodingMap[i]) << " ";
@@ -60,7 +60,7 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
 
         uint16_t col = 0;
         uint16_t row = 0;
-        while (row < height / 8 && dataOffset < data.size()) {
+        while (row < height / 8 && dataOffset <= data.size()) { // Allow dataOffset == data.size() for empty frames
             if (col >= width / 8) {
                 col = 0;
                 ++row;
@@ -598,21 +598,22 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
             if (!frameComplete) break;
         }
         if (frameComplete) {
-            std::cout << "Frame " << frameCount << " decoded, used " << (dataOffset - frameStartOffset) << " bytes" << std::endl;
+            size_t bytesUsed = dataOffset - frameStartOffset;
+            std::cout << "Frame " << frameCount << " decoded, used " << bytesUsed << " bytes" << std::endl;
             std::swap(videoBuffer, prevVideoBuffer);
             ++frameCount;
+            if (dataOffset == frameStartOffset && dataOffset < data.size()) {
+                std::cerr << "handleOpcodeVideoData: No data consumed for frame " << frameCount << ", advancing offset to avoid stall" << std::endl;
+                dataOffset++; // Advance to prevent infinite loop
+            }
         } else {
             std::cout << "Incomplete frame " << frameCount << ", stopping" << std::endl;
             break;
         }
-        if (dataOffset == frameStartOffset) {
-            std::cout << "No progress in frame " << frameCount << ", stopping to avoid infinite loop" << std::endl;
-            break;
-        }
     }
     if (dataOffset < data.size()) {
-        std::cerr << "handleOpcodeVideoData: Warning: Remaining data " << (data.size() - dataOffset) << " bytes not used (padding?)" << std::endl;
+        std::cerr << "handleOpcodeVideoData: Warning: Remaining data " << (data.size() - dataOffset) << " bytes not used at offset " << dataOffset << std::endl;
     }
     std::cout << "Video frames decoded: " << frameCount << std::endl;
-    return true;
+    return frameCount > 0; // Success if at least one frame was decoded
 }
