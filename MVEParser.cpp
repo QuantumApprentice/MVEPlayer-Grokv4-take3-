@@ -50,11 +50,6 @@ MVEParser::MVEParser(const std::string& filename) : file(filename, std::ios::bin
     if (SDL_Init(SDL_INIT_VIDEO) < 0) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << std::endl;
         // Continue without display
-    } else {
-        sdlPalette = SDL_AllocPalette(256);
-        if (!sdlPalette) {
-            std::cerr << "SDL_AllocPalette failed: " << SDL_GetError() << std::endl;
-        }
     }
 }
 
@@ -62,7 +57,6 @@ MVEParser::~MVEParser() {
     if (texture) SDL_DestroyTexture(texture);
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);
-    if (sdlPalette) SDL_FreePalette(sdlPalette);
     SDL_Quit();
 }
 
@@ -317,7 +311,8 @@ bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<
     std::cout << "Video buffers init: " << width << "x" << height << ", count=" << count << ", true-color=" << true_color << std::endl;
 
     if (!window) {
-        window = SDL_CreateWindow("MVE Player", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width, height, 0);
+        int scale = 4; // Scale up for visibility (e.g., 80x40 -> 320x160)
+        window = SDL_CreateWindow("MVE Player", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, width * scale, height * scale, 0);
         if (!window) {
             std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << std::endl;
             return true;
@@ -327,6 +322,7 @@ bool MVEParser::handleOpcodeInitVideoBuffers(uint8_t version, const std::vector<
             std::cerr << "SDL_CreateRenderer failed: " << SDL_GetError() << std::endl;
             return true;
         }
+        SDL_RenderSetScale(renderer, scale, scale); // Scale rendering
         texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STREAMING, width, height);
         if (!texture) {
             std::cerr << "SDL_CreateTexture failed: " << SDL_GetError() << std::endl;
@@ -367,12 +363,10 @@ bool MVEParser::handleOpcodeSendBufferToDisplay(uint8_t version, const std::vect
         int pitch;
         if (SDL_LockTexture(texture, nullptr, &pixels, &pitch) == 0) {
             for (uint16_t y = 0; y < height; ++y) {
-                uint32_t* rowPixels = static_cast<uint32_t*>(pixels) + y * (pitch / 4);
+                uint32_t* rowPixels = static_cast<uint32_t*>(static_cast<void*>(static_cast<char*>(pixels) + y * pitch));
                 for (uint16_t x = 0; x < width; ++x) {
                     uint8_t index = prevVideoBuffer[y * width + x];
                     SDL_Color color = sdlColors[index];
-                    rowPixels[x] = (color.a << 24) | (color.b << 16) | (color.g << 8) | color.r; // ABGR for RGBA8888? Wait, SDL_PIXELFORMAT_RGBA8888 is R G B A
-                    // Correct: (color.r << 24) | (color.g << 16) | (color.b << 8) | color.a;
                     rowPixels[x] = (color.r << 24) | (color.g << 16) | (color.b << 8) | color.a;
                 }
             }
