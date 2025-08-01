@@ -51,70 +51,67 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
 
     size_t dataOffset = 0;
     uint8_t block[64];  // 8x8 block buffer
-    size_t frameCount = 0;
-    const size_t maxFrames = 10000; // Prevent runaway decoding
+    size_t blocksProcessed = 0;
 
-    while (dataOffset < data.size() && frameCount < maxFrames) {
-        std::cout << "Decoding frame " << frameCount << std::endl;
-        size_t frameStartOffset = dataOffset;
-        bool frameComplete = true;
-        size_t blocksProcessed = 0;
+    std::cout << "Decoding frame" << std::endl;
+    bool frameComplete = true;
 
-        uint16_t col = 0;
-        uint16_t row = 0;
-        while (row < height / 8 && dataOffset < data.size()) {
-            if (col >= width / 8) {
-                col = 0;
-                ++row;
-                continue;
-            }
-            size_t blockIdx = row * (width / 8) + col;
-            uint8_t code = (blockIdx % 2 == 0) ? (decodingMap[blockIdx / 2] >> 4) : (decodingMap[blockIdx / 2] & 0x0F);
-            uint16_t x = col * 8;
-            uint16_t y = row * 8;
+    uint16_t col = 0;
+    uint16_t row = 0;
+    while (row < height / 8 && dataOffset < data.size()) {
+        if (col >= width / 8) {
+            col = 0;
+            ++row;
+            continue;
+        }
+        size_t blockIdx = row * (width / 8) + col;
+        uint8_t code = (blockIdx % 2 == 0) ? (decodingMap[blockIdx / 2] >> 4) : (decodingMap[blockIdx / 2] & 0x0F);
+        uint16_t x = col * 8;
+        uint16_t y = row * 8;
 
-            std::cout << "Decoding block (" << col << "," << row << "), code=0x" << std::hex << static_cast<int>(code) << std::dec;
-            size_t blockStartOffset = dataOffset;
+        std::cout << "Decoding block (" << col << "," << row << "), code=0x" << std::hex << static_cast<int>(code) << std::dec;
+        size_t blockStartOffset = dataOffset;
 
-            // Minimum bytes required for each encoding (except 0x0 and 0x1)
-            size_t minBytesRequired = 0;
-            switch (code) {
-                case 0x02: case 0x03: case 0x04: minBytesRequired = 1; break;
-                case 0x05: case 0x07: case 0x0F: minBytesRequired = 2; break;
-                case 0x08: minBytesRequired = (dataOffset + 2 < data.size() && data[dataOffset] <= data[dataOffset + 1]) ? 14 : 10; break;
-                case 0x09: minBytesRequired = (dataOffset + 4 < data.size() && data[dataOffset] <= data[dataOffset + 1] && data[dataOffset + 2] <= data[dataOffset + 3]) ? 20 : 12; break;
-                case 0x0A: minBytesRequired = (dataOffset + 4 < data.size() && data[dataOffset] <= data[dataOffset + 1]) ? 24 : 20; break;
-                case 0x0B: minBytesRequired = 64; break;
-                case 0x0C: minBytesRequired = 16; break;
-                case 0x0D: minBytesRequired = 4; break;
-                case 0x0E: minBytesRequired = 1; break;
-                case 0x00: case 0x01: case 0x06: minBytesRequired = 0; break;
-                default: minBytesRequired = 0; break;
-            }
+        // Minimum bytes required for each encoding (except 0x0, 0x1, 0x6 which use 0)
+        size_t minBytesRequired = 0;
+        switch (code) {
+            case 0x02: case 0x03: case 0x04: case 0x0E: minBytesRequired = 1; break;
+            case 0x05: case 0x07: case 0x0F: minBytesRequired = 2; break;
+            case 0x08: minBytesRequired = (dataOffset + 2 <= data.size() && data[dataOffset] <= data[dataOffset + 1]) ? 14 : 10; break;  // Approximate based on doc cases
+            case 0x09: minBytesRequired = (dataOffset + 4 <= data.size() && data[dataOffset] <= data[dataOffset + 1] && data[dataOffset + 2] <= data[dataOffset + 3]) ? 20 : 12; break;
+            case 0x0A: minBytesRequired = (dataOffset + 4 <= data.size() && data[dataOffset] <= data[dataOffset + 1]) ? 24 : 20; break;
+            case 0x0B: minBytesRequired = 64; break;
+            case 0x0C: minBytesRequired = 16; break;
+            case 0x0D: minBytesRequired = 4; break;
+            case 0x00: case 0x01: case 0x06: minBytesRequired = 0; break;
+            default: minBytesRequired = 0; break;
+        }
 
-            if (code != 0x00 && code != 0x01 && code != 0x06 && dataOffset + minBytesRequired > data.size()) {
-                std::cout << " (insufficient data for code 0x" << std::hex << static_cast<int>(code) << ", required " << std::dec << minBytesRequired << " bytes)" << std::endl;
-                frameComplete = false;
+        if (minBytesRequired > 0 && dataOffset + minBytesRequired > data.size()) {
+            std::cout << " (insufficient data for code 0x" << std::hex << static_cast<int>(code) << ", required at least " << std::dec << minBytesRequired << " bytes)" << std::endl;
+            frameComplete = false;
+            break;
+        }
+
+        switch (code) {
+            case 0x00: {
+                // Copy from current frame (prevVideoBuffer)
+                for (uint16_t j = 0; j < 8; ++j) {
+                    for (uint16_t i = 0; i < 8; ++i) {
+                        block[j * 8 + i] = prevVideoBuffer[(y + j) * width + (x + i)];
+                    }
+                }
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (copy prev, used 0 bytes)" << std::endl;
+                ++col;
                 break;
             }
-
-            switch (code) {
-                case 0x00: {
-                    for (uint16_t j = 0; j < 8; ++j) {
-                        for (uint16_t i = 0; i < 8; ++i) {
-                            block[j * 8 + i] = prevVideoBuffer[(y + j) * width + (x + i)];
-                        }
-                    }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (copy prev, used 0 bytes)" << std::endl;
-                    ++col;
-                    break;
-                }
-                case 0x01: {
-                    std::cout << " (skip, used 0 bytes)" << std::endl;
-                    ++col;
-                    break;
-                }
+            case 0x01: {
+                // Skip: do nothing (retains value from 2 frames ago due to no init)
+                std::cout << " (skip, used 0 bytes)" << std::endl;
+                ++col;
+                break;
+            }
                 case 0x02: {
                     uint8_t B = data[dataOffset++];
                     int x_offset, y_offset;
@@ -503,29 +500,18 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
             if (!frameComplete) break;
             blocksProcessed++;
         }
-        if (frameComplete) {
-            size_t bytesUsed = dataOffset - frameStartOffset;
-            std::cout << "Frame " << frameCount << " decoded, used " << bytesUsed << " bytes, processed " << blocksProcessed << " blocks" << std::endl;
-            std::swap(videoBuffer, prevVideoBuffer);
-            ++frameCount;
-            // Check if remaining data is insufficient for any non-zero-byte encoding
-            size_t remainingBytes = data.size() - dataOffset;
-            if (remainingBytes > 0 && remainingBytes < 1) { // 1 is the minimum for codes 0x02, 0x03, 0x04, 0x0E
-                std::cerr << "handleOpcodeVideoData: Remaining " << remainingBytes << " bytes insufficient for further decoding, stopping" << std::endl;
-                break;
-            }
-        } else {
-            std::cout << "Incomplete frame " << frameCount << ", stopping" << std::endl;
-            break;
-        }
-        if (frameCount >= maxFrames) {
-            std::cerr << "handleOpcodeVideoData: Maximum frame limit (" << maxFrames << ") reached, stopping to prevent infinite loop" << std::endl;
-            break;
-        }
+    if (frameComplete) {
+        size_t bytesUsed = dataOffset;
+        std::cout << "Frame decoded, used " << bytesUsed << " bytes, processed " << blocksProcessed << " blocks" << std::endl;
+        std::swap(videoBuffer, prevVideoBuffer);
+        return true;
+    } else {
+        std::cout << "Incomplete frame, stopping" << std::endl;
+        return false;
     }
+
     if (dataOffset < data.size()) {
         std::cerr << "handleOpcodeVideoData: Warning: Remaining data " << (data.size() - dataOffset) << " bytes not used at offset " << dataOffset << std::endl;
     }
-    std::cout << "Video frames decoded: " << frameCount << std::endl;
-    return frameCount > 0; // Success if at least one frame was decoded
+    return true;  // Success even if remaining data (possible padding)
 }
