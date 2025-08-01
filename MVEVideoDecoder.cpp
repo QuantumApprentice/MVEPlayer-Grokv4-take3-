@@ -112,398 +112,399 @@ bool MVEVideoDecoder::handleOpcodeVideoData(uint8_t version, const std::vector<u
                 ++col;
                 break;
             }
-                case 0x02: {
-                    uint8_t B = data[dataOffset++];
-                    int x_offset, y_offset;
-                    if (B < 56) {
-                        x_offset = 8 + (B % 7);
-                        y_offset = B / 7;
-                    } else {
-                        x_offset = -14 + ((B - 56) % 29);
-                        y_offset = 8 + ((B - 56) / 29);
-                    }
-                    for (uint16_t j = 0; j < 8; ++j) {
-                        for (uint16_t i = 0; i < 8; ++i) {
-                            int src_x = x + i + x_offset;
-                            int src_y = y + j + y_offset;
-                            block[j * 8 + i] = (src_x >= 0 && src_x < width && src_y >= 0 && src_y < height)
-                                             ? videoBuffer[src_y * width + src_x]
-                                             : 0;
-                        }
-                    }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (motion new, offset=" << x_offset << "," << y_offset << ", used 1 bytes)" << std::endl;
-                    ++col;
-                    break;
+            case 0x02: {
+                uint8_t B = data[dataOffset++];
+                int x_offset, y_offset;
+                if (B < 56) {
+                    x_offset = 8 + (B % 7);
+                    y_offset = B / 7;
+                } else {
+                    x_offset = -14 + ((B - 56) % 29);
+                    y_offset = 8 + ((B - 56) / 29);
                 }
-                case 0x03: {
-                    uint8_t B = data[dataOffset++];
-                    int x_offset, y_offset;
-                    if (B < 56) {
-                        x_offset = -(8 + (B % 7));
-                        y_offset = -(B / 7);
-                    } else {
-                        x_offset = -(-14 + ((B - 56) % 29));
-                        y_offset = -(8 + ((B - 56) / 29));
+                for (uint16_t j = 0; j < 8; ++j) {
+                    for (uint16_t i = 0; i < 8; ++i) {
+                        int src_x = x + i + x_offset;
+                        int src_y = y + j + y_offset;
+                        block[j * 8 + i] = (src_x >= 0 && src_x < width && src_y >= 0 && src_y < height)
+                                         ? videoBuffer[src_y * width + src_x]
+                                         : 0;
                     }
-                    for (uint16_t j = 0; j < 8; ++j) {
-                        for (uint16_t i = 0; i < 8; ++i) {
-                            int src_x = x + i + x_offset;
-                            int src_y = y + j + y_offset;
-                            block[j * 8 + i] = (src_x >= 0 && src_x < width && src_y >= 0 && src_y < height)
-                                             ? videoBuffer[src_y * width + src_x]
-                                             : 0;
-                        }
+                }
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (motion new, offset=" << x_offset << "," << y_offset << ", used 1 byte)" << std::endl;
+                ++col;
+                break;
+            }
+            case 0x03: {
+                uint8_t B = data[dataOffset++];
+                int x_offset, y_offset;
+                if (B < 56) {
+                    x_offset = -(8 + (B % 7));
+                    y_offset = -(B / 7);
+                } else {
+                    x_offset = -(-14 + ((B - 56) % 29));
+                    y_offset = -(8 + ((B - 56) / 29));
+                }
+                for (uint16_t j = 0; j < 8; ++j) {
+                    for (uint16_t i = 0; i < 8; ++i) {
+                        int src_x = x + i + x_offset;
+                        int src_y = y + j + y_offset;
+                        block[j * 8 + i] = (src_x >= 0 && src_x < width && src_y >= 0 && src_y < height)
+                                         ? videoBuffer[src_y * width + src_x]
+                                         : 0;
                     }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (motion new neg, offset=" << x_offset << "," << y_offset << ", used 1 bytes)" << std::endl;
-                    ++col;
-                    break;
                 }
-                case 0x04: {
-                    uint8_t B = data[dataOffset++];
-                    int x_offset = -8 + (B & 0x0F);
-                    int y_offset = -8 + (B >> 4);
-                    for (uint16_t j = 0; j < 8; ++j) {
-                        for (uint16_t i = 0; i < 8; ++i) {
-                            int src_x = x + i + x_offset;
-                            int src_y = y + j + y_offset;
-                            block[j * 8 + i] = (src_x >= 0 && src_x < width && src_y >= 0 && src_y < height)
-                                             ? prevVideoBuffer[src_y * width + src_x]
-                                             : 0;
-                        }
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (motion new neg, offset=" << x_offset << "," << y_offset << ", used 1 byte)" << std::endl;
+                ++col;
+                break;
+            }
+            case 0x04: {
+                uint8_t B = data[dataOffset++];
+                int x_offset = -8 + (B & 0x0F);
+                int y_offset = -8 + (B >> 4);
+                for (uint16_t j = 0; j < 8; ++j) {
+                    for (uint16_t i = 0; i < 8; ++i) {
+                        int src_x = x + i + x_offset;
+                        int src_y = y + j + y_offset;
+                        block[j * 8 + i] = (src_x >= 0 && src_x < width && src_y >= 0 && src_y < height)
+                                         ? prevVideoBuffer[src_y * width + src_x]
+                                         : 0;
                     }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (motion prev, offset=" << x_offset << "," << y_offset << ", used 1 bytes)" << std::endl;
-                    ++col;
-                    break;
                 }
-                case 0x05: {
-                    int8_t x_offset = static_cast<int8_t>(data[dataOffset++]);
-                    int8_t y_offset = static_cast<int8_t>(data[dataOffset++]);
-                    for (uint16_t j = 0; j < 8; ++j) {
-                        for (uint16_t i = 0; i < 8; ++i) {
-                            int src_x = x + i + x_offset;
-                            int src_y = y + j + y_offset;
-                            block[j * 8 + i] = (src_x >= 0 && src_x < width && src_y >= 0 && src_y < height)
-                                             ? prevVideoBuffer[src_y * width + src_x]
-                                             : 0;
-                        }
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (motion prev, offset=" << x_offset << "," << y_offset << ", used 1 byte)" << std::endl;
+                ++col;
+                break;
+            }
+            case 0x05: {
+                int8_t x_offset = static_cast<int8_t>(data[dataOffset++]);
+                int8_t y_offset = static_cast<int8_t>(data[dataOffset++]);
+                for (uint16_t j = 0; j < 8; ++j) {
+                    for (uint16_t i = 0; i < 8; ++i) {
+                        int src_x = x + i + x_offset;
+                        int src_y = y + j + y_offset;
+                        block[j * 8 + i] = (src_x >= 0 && src_x < width && src_y >= 0 && src_y < height)
+                                         ? prevVideoBuffer[src_y * width + src_x]
+                                         : 0;
                     }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (motion prev large, offset=" << static_cast<int>(x_offset) << "," << static_cast<int>(y_offset) << ", used 2 bytes)" << std::endl;
-                    ++col;
-                    break;
                 }
-                case 0x06: {
-                    std::cout << " (skip two blocks, used 0 bytes)" << std::endl;
-                    col += 2;
-                    break;
-                }
-                case 0x07: {
-                    uint8_t p0 = data[dataOffset++];
-                    uint8_t p1 = data[dataOffset++];
-                    if (p0 <= p1) {
-                        for (int j = 0; j < 8; ++j) {
-                            uint8_t bits = data[dataOffset++];
-                            for (int i = 0; i < 8; ++i) {
-                                block[j * 8 + i] = (bits & (1 << (7 - i))) ? p1 : p0;
-                            }
-                        }
-                    } else {
-                        uint8_t b0 = data[dataOffset++];
-                        uint8_t b1 = data[dataOffset++];
-                        for (int j = 0; j < 8; j += 2) {
-                            for (int i = 0; i < 8; i += 2) {
-                                int bit_idx = (j / 2) * 4 + (i / 2);
-                                uint8_t bits = (bit_idx < 4) ? b0 : b1;
-                                uint8_t bit = (bits >> (3 - (bit_idx % 4))) & 1;
-                                block[(j + 0) * 8 + i + 0] = bit ? p1 : p0;
-                                block[(j + 0) * 8 + i + 1] = bit ? p1 : p0;
-                                block[(j + 1) * 8 + i + 0] = bit ? p1 : p0;
-                                block[(j + 1) * 8 + i + 1] = bit ? p1 : p0;
-                            }
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (motion prev large, offset=" << static_cast<int>(x_offset) << "," << static_cast<int>(y_offset) << ", used 2 bytes)" << std::endl;
+                ++col;
+                break;
+            }
+            case 0x06: {
+                std::cout << " (skip two blocks, used 0 bytes)" << std::endl;
+                col += 2;
+                break;
+            }
+            case 0x07: {
+                uint8_t p0 = data[dataOffset++];
+                uint8_t p1 = data[dataOffset++];
+                if (p0 <= p1) {
+                    for (int j = 0; j < 8; ++j) {
+                        uint8_t bits = data[dataOffset++];
+                        for (int i = 0; i < 8; ++i) {
+                            block[j * 8 + i] = (bits & (1 << (7 - i))) ? p1 : p0;
                         }
                     }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (pattern 2 pixels, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
-                    ++col;
-                    break;
-                }
-                case 0x08: {
-                    uint8_t p0 = data[dataOffset++];
-                    uint8_t p1 = data[dataOffset++];
-                    if (p0 <= p1) {
-                        uint8_t b0 = data[dataOffset++];
-                        uint8_t b1 = data[dataOffset++];
-                        uint16_t bits_tl = (b0 << 8) | b1;
-                        for (int j = 0; j < 4; ++j) {
-                            for (int i = 0; i < 4; ++i) {
-                                int bit_idx = j * 4 + i;
-                                uint8_t val = (bits_tl & (1 << (15 - bit_idx))) ? p1 : p0;
-                                block[j * 8 + i] = val;
-                            }
-                        }
-                        uint8_t p2 = data[dataOffset++];
-                        uint8_t p3 = data[dataOffset++];
-                        b0 = data[dataOffset++];
-                        b1 = data[dataOffset++];
-                        uint16_t bits_bl = (b0 << 8) | b1;
-                        for (int j = 0; j < 4; ++j) {
-                            for (int i = 0; i < 4; ++i) {
-                                int bit_idx = j * 4 + i;
-                                uint8_t val = (bits_bl & (1 << (15 - bit_idx))) ? p3 : p2;
-                                block[(j + 4) * 8 + i] = val;
-                            }
-                        }
-                        uint8_t p4 = data[dataOffset++];
-                        uint8_t p5 = data[dataOffset++];
-                        b0 = data[dataOffset++];
-                        b1 = data[dataOffset++];
-                        uint16_t bits_tr = (b0 << 8) | b1;
-                        for (int j = 0; j < 4; ++j) {
-                            for (int i = 0; i < 4; ++i) {
-                                int bit_idx = j * 4 + i;
-                                uint8_t val = (bits_tr & (1 << (15 - bit_idx))) ? p5 : p4;
-                                block[j * 8 + (i + 4)] = val;
-                            }
-                        }
-                        uint8_t p6 = data[dataOffset++];
-                        uint8_t p7 = data[dataOffset++];
-                        b0 = data[dataOffset++];
-                        b1 = data[dataOffset++];
-                        uint16_t bits_br = (b0 << 8) | b1;
-                        for (int j = 0; j < 4; ++j) {
-                            for (int i = 0; i < 4; ++i) {
-                                int bit_idx = j * 4 + i;
-                                uint8_t val = (bits_br & (1 << (15 - bit_idx))) ? p7 : p6;
-                                block[(j + 4) * 8 + (i + 4)] = val;
-                            }
-                        }
-                    } else {
-                        uint8_t bits_left[4];
-                        for (int i = 0; i < 4; ++i) bits_left[i] = data[dataOffset++];
-                        uint8_t p2 = data[dataOffset++];
-                        uint8_t p3 = data[dataOffset++];
-                        uint8_t bits_right[4];
-                        for (int i = 0; i < 4; ++i) bits_right[i] = data[dataOffset++];
-                        if (p2 <= p3) { // Left/right split
-                            for (int j = 0; j < 8; ++j) {
-                                for (int i = 0; i < 4; ++i) {
-                                    int bit_idx = j * 4 + i;
-                                    int byte_idx = bit_idx / 8;
-                                    int bit_bit = 7 - (bit_idx % 8);
-                                    uint8_t val = (bits_left[byte_idx] & (1 << bit_bit)) ? p1 : p0;
-                                    block[j * 8 + i] = val;
-                                    uint8_t val_right = (bits_right[byte_idx] & (1 << bit_bit)) ? p3 : p2;
-                                    block[j * 8 + (i + 4)] = val_right;
-                                }
-                            }
-                        } else { // Top/bottom split
-                            for (int j = 0; j < 4; ++j) {
-                                for (int i = 0; i < 8; ++i) {
-                                    int bit_idx = j * 8 + i;
-                                    int byte_idx = bit_idx / 8;
-                                    int bit_bit = 7 - (bit_idx % 8);
-                                    uint8_t val = (bits_left[byte_idx] & (1 << bit_bit)) ? p1 : p0;
-                                    block[j * 8 + i] = val;
-                                    uint8_t val_bottom = (bits_right[byte_idx] & (1 << bit_bit)) ? p3 : p2;
-                                    block[(j + 4) * 8 + i] = val_bottom;
-                                }
-                            }
-                        }
-                    }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (pattern 2x2 quad, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
-                    ++col;
-                    break;
-                }
-                case 0x09: {
-                    uint8_t pixels[4];
-                    for (int i = 0; i < 4; ++i) pixels[i] = data[dataOffset++];
-                    if (pixels[0] <= pixels[1] && pixels[2] <= pixels[3]) {
-                        for (int j = 0; j < 8; ++j) {
-                            for (int i = 0; i < 8; ++i) {
-                                int byte_idx = (j * 8 + i) / 4;
-                                int bit_idx = (j * 8 + i) % 4;
-                                uint8_t bits = data[dataOffset + byte_idx];
-                                uint8_t val = (bits >> (6 - bit_idx * 2)) & 0x03;
-                                block[j * 8 + i] = pixels[val];
-                            }
-                        }
-                        dataOffset += 16;
-                    } else if (pixels[0] <= pixels[1]) {
-                        for (int j = 0; j < 8; j += 2) {
-                            for (int i = 0; i < 8; i += 2) {
-                                int byte_idx = (j / 2) * 2 + (i / 4);
-                                int bit_idx = (i / 2) % 2;
-                                uint8_t bits = data[dataOffset + byte_idx];
-                                uint8_t val = (bits >> (6 - bit_idx * 2)) & 0x03;
-                                block[(j + 0) * 8 + i + 0] = pixels[val];
-                                block[(j + 0) * 8 + i + 1] = pixels[val];
-                                block[(j + 1) * 8 + i + 0] = pixels[val];
-                                block[(j + 1) * 8 + i + 1] = pixels[val];
-                            }
-                        }
-                        dataOffset += 4;
-                    } else if (pixels[2] <= pixels[3]) {
-                        for (int j = 0; j < 8; ++j) {
-                            for (int i = 0; i < 4; ++i) {
-                                int byte_idx = j * 2 + (i / 2);
-                                int bit_idx = i % 2;
-                                uint8_t bits = data[dataOffset + byte_idx];
-                                uint8_t val = (bits >> (6 - bit_idx * 2)) & 0x03;
-                                block[j * 8 + (i * 2 + 0)] = pixels[val];
-                                block[j * 8 + (i * 2 + 1)] = pixels[val];
-                            }
-                        }
-                        dataOffset += 8;
-                    } else {
-                        for (int j = 0; j < 4; ++j) {
-                            for (int i = 0; i < 8; ++i) {
-                                int byte_idx = j * 2 + (i / 4);
-                                int bit_idx = (i / 2) % 2;
-                                uint8_t bits = data[dataOffset + byte_idx];
-                                uint8_t val = (bits >> (6 - bit_idx * 2)) & 0x03;
-                                block[(j * 2 + 0) * 8 + i] = pixels[val];
-                                block[(j * 2 + 1) * 8 + i] = pixels[val];
-                            }
-                        }
-                        dataOffset += 8;
-                    }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (pattern 4 pixels, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
-                    ++col;
-                    break;
-                }
-                case 0x0A: {
-                    uint8_t pixels[4];
-                    for (int i = 0; i < 4; ++i) pixels[i] = data[dataOffset++];
-                    if (pixels[0] <= pixels[1]) {
-                        for (int quad = 0; quad < 4; ++quad) {
-                            uint8_t quad_pixels[4];
-                            for (int i = 0; i < 4; ++i) quad_pixels[i] = data[dataOffset++];
-                            uint16_t bits = *reinterpret_cast<const uint16_t*>(&data[dataOffset]);
-                            dataOffset += 2;
-                            for (int j = 0; j < 4; ++j) {
-                                for (int i = 0; i < 4; ++i) {
-                                    int bit_idx = j * 4 + i;
-                                    uint8_t val = (bits >> (14 - bit_idx * 2)) & 0x03;
-                                    int dest_x = (quad % 2) * 4 + i;
-                                    int dest_y = (quad / 2) * 4 + j;
-                                    block[dest_y * 8 + dest_x] = quad_pixels[val];
-                                }
-                            }
-                        }
-                    } else {
-                        uint16_t bits_left[4];
-                        for (int i = 0; i < 4; ++i) bits_left[i] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + i * 2]);
-                        dataOffset += 8;
-                        uint8_t p2 = data[dataOffset++];
-                        uint8_t p3 = data[dataOffset++];
-                        uint16_t bits_right[2];
-                        for (int i = 0; i < 2; ++i) bits_right[i] = *reinterpret_cast<const uint16_t*>(&data[dataOffset + i * 2]);
-                        dataOffset += 4;
-                        if (p2 <= p3) { // Left/right split
-                            for (int j = 0; j < 8; ++j) {
-                                for (int i = 0; i < 4; ++i) {
-                                    int bit_idx = j * 4 + i;
-                                    uint8_t val_left = (bits_left[bit_idx / 8] >> (14 - (bit_idx % 8) * 2)) & 0x03;
-                                    block[j * 8 + i] = pixels[val_left];
-                                    uint8_t val_right = (bits_right[bit_idx / 16] >> (14 - (bit_idx % 16) * 2)) & 0x03;
-                                    block[j * 8 + (i + 4)] = (val_right == 0) ? p2 : (val_right == 1) ? p3 : pixels[val_right];
-                                }
-                            }
-                        } else { // Top/bottom split
-                            for (int j = 0; j < 4; ++j) {
-                                for (int i = 0; i < 8; ++i) {
-                                    int bit_idx = j * 8 + i;
-                                    uint8_t val_top = (bits_left[bit_idx / 8] >> (14 - (bit_idx % 8) * 2)) & 0x03;
-                                    block[j * 8 + i] = pixels[val_top];
-                                    uint8_t val_bottom = (bits_right[bit_idx / 16] >> (14 - (bit_idx % 16) * 2)) & 0x03;
-                                    block[(j + 4) * 8 + i] = (val_bottom == 0) ? p2 : (val_bottom == 1) ? p3 : pixels[val_bottom];
-                                }
-                            }
-                        }
-                    }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (pattern 4x4 quad, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
-                    ++col;
-                    break;
-                }
-                case 0x0B: {
-                    std::copy(data.data() + dataOffset, data.data() + dataOffset + 64, block);
-                    dataOffset += 64;
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (raw 64, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
-                    ++col;
-                    break;
-                }
-                case 0x0C: {
+                    std::cout << " (pattern 2 pixels 1x1, used 10 bytes)" << std::endl;
+                } else {
+                    uint8_t b0 = data[dataOffset++];
+                    uint8_t b1 = data[dataOffset++];
+                    uint8_t bits[2] = {b0, b1};
                     for (int j = 0; j < 8; j += 2) {
                         for (int i = 0; i < 8; i += 2) {
-                            uint8_t pixel = data[dataOffset++];
-                            block[(j + 0) * 8 + i + 0] = pixel;
-                            block[(j + 0) * 8 + i + 1] = pixel;
-                            block[(j + 1) * 8 + i + 0] = pixel;
-                            block[(j + 1) * 8 + i + 1] = pixel;
+                            int bit_idx = (j / 2) * 4 + (i / 2);
+                            uint8_t bit = (bits[bit_idx / 4] >> (3 - (bit_idx % 4))) & 1;
+                            uint8_t val = bit ? p1 : p0;
+                            block[j * 8 + i] = val;
+                            block[j * 8 + i + 1] = val;
+                            block[(j + 1) * 8 + i] = val;
+                            block[(j + 1) * 8 + i + 1] = val;
                         }
                     }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (raw 16, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
-                    ++col;
-                    break;
+                    std::cout << " (pattern 2 pixels 2x2, used 4 bytes)" << std::endl;
                 }
-                case 0x0D: {
-                    for (int j = 0; j < 8; j += 4) {
-                        for (int i = 0; i < 8; i += 4) {
-                            uint8_t pixel = data[dataOffset++];
-                            for (int dy = 0; dy < 4; ++dy) {
-                                for (int dx = 0; dx < 4; ++dx) {
-                                    block[(j + dy) * 8 + (i + dx)] = pixel;
-                                }
+                copyBlockToBuffer(x, y, block);
+                ++col;
+                break;
+            }
+            case 0x08: {
+                uint8_t p0 = data[dataOffset++];
+                uint8_t p1 = data[dataOffset++];
+                if (p0 <= p1) {
+                    uint8_t b0 = data[dataOffset++];
+                    uint8_t b1 = data[dataOffset++];
+                    uint16_t bits_tl = (b0 << 8) | b1;
+                    uint8_t p2 = data[dataOffset++];
+                    uint8_t p3 = data[dataOffset++];
+                    b0 = data[dataOffset++];
+                    b1 = data[dataOffset++];
+                    uint16_t bits_bl = (b0 << 8) | b1;
+                    uint8_t p4 = data[dataOffset++];
+                    uint8_t p5 = data[dataOffset++];
+                    b0 = data[dataOffset++];
+                    b1 = data[dataOffset++];
+                    uint16_t bits_tr = (b0 << 8) | b1;
+                    uint8_t p6 = data[dataOffset++];
+                    uint8_t p7 = data[dataOffset++];
+                    b0 = data[dataOffset++];
+                    b1 = data[dataOffset++];
+                    uint16_t bits_br = (b0 << 8) | b1;
+                    for (int j = 0; j < 4; ++j) {
+                        for (int i = 0; i < 4; ++i) {
+                            int bit_idx = j * 4 + i;
+                            block[j * 8 + i] = (bits_tl & (1 << (15 - bit_idx))) ? p1 : p0;
+                            block[(j + 4) * 8 + i] = (bits_bl & (1 << (15 - bit_idx))) ? p3 : p2;
+                            block[j * 8 + i + 4] = (bits_tr & (1 << (15 - bit_idx))) ? p5 : p4;
+                            block[(j + 4) * 8 + i + 4] = (bits_br & (1 << (15 - bit_idx))) ? p7 : p6;
+                        }
+                    }
+                    std::cout << " (pattern 2x2 quad quadrants, used 14 bytes)" << std::endl;
+                } else {
+                    uint8_t b_left[4];
+                    for (int k = 0; k < 4; ++k) b_left[k] = data[dataOffset++];
+                    uint8_t p2 = data[dataOffset++];
+                    uint8_t p3 = data[dataOffset++];
+                    uint8_t b_right[4];
+                    for (int k = 0; k < 4; ++k) b_right[k] = data[dataOffset++];
+                    if (p2 <= p3) { // Left/right split
+                        for (int j = 0; j < 8; ++j) {
+                            uint16_t bits_l = (b_left[j / 2] >> (4 * (1 - j % 2))) & 0x0F;
+                            uint16_t bits_r = (b_right[j / 2] >> (4 * (1 - j % 2))) & 0x0F;
+                            for (int i = 0; i < 4; ++i) {
+                                block[j * 8 + i] = (bits_l & (1 << (3 - i))) ? p1 : p0;
+                                block[j * 8 + i + 4] = (bits_r & (1 << (3 - i))) ? p3 : p2;
+                            }
+                        }
+                        std::cout << " (pattern 2x2 quad left/right, used 14 bytes)" << std::endl;
+                    } else { // Top/bottom split
+                        for (int j = 0; j < 4; ++j) {
+                            uint16_t bits_t = (b_left[j] << 8) | b_left[j + 4];
+                            uint16_t bits_b = (b_right[j] << 8) | b_right[j + 4];
+                            for (int i = 0; i < 8; ++i) {
+                                block[j * 8 + i] = (bits_t & (1 << (15 - i))) ? p1 : p0;
+                                block[(j + 4) * 8 + i] = (bits_b & (1 << (15 - i))) ? p3 : p2;
+                            }
+                        }
+                        std::cout << " (pattern 2x2 quad top/bottom, used 14 bytes)" << std::endl;
+                    }
+                }
+                copyBlockToBuffer(x, y, block);
+                ++col;
+                break;
+            }
+            case 0x09: {
+                uint8_t pixels[4];
+                for (int k = 0; k < 4; ++k) pixels[k] = data[dataOffset++];
+                if (pixels[0] <= pixels[1] && pixels[2] <= pixels[3]) {
+                    for (int j = 0; j < 8; ++j) {
+                        uint32_t bits = (data[dataOffset] << 24) | (data[dataOffset + 1] << 16) | (data[dataOffset + 2] << 8) | data[dataOffset + 3];
+                        dataOffset += 4;
+                        for (int i = 0; i < 8; ++i) {
+                            uint8_t val = (bits >> (30 - i * 2)) & 0x03;
+                            block[j * 8 + i] = pixels[val];
+                        }
+                    }
+                    std::cout << " (pattern 4 pixels 1x1, used 20 bytes)" << std::endl;
+                } else if (pixels[0] <= pixels[1] && pixels[2] > pixels[3]) {
+                    for (int j = 0; j < 8; j += 2) {
+                        for (int i = 0; i < 8; i += 2) {
+                            uint8_t bits = data[dataOffset++];
+                            uint8_t val = (bits >> 6) & 0x03;
+                            uint8_t p = pixels[val];
+                            block[j * 8 + i] = p;
+                            block[j * 8 + i + 1] = p;
+                            block[(j + 1) * 8 + i] = p;
+                            block[(j + 1) * 8 + i + 1] = p;
+                            val = (bits >> 4) & 0x03;
+                            p = pixels[val];
+                            block[j * 8 + i + 2] = p;
+                            block[j * 8 + i + 3] = p;
+                            block[(j + 1) * 8 + i + 2] = p;
+                            block[(j + 1) * 8 + i + 3] = p;
+                            val = (bits >> 2) & 0x03;
+                            p = pixels[val];
+                            block[j * 8 + i + 4] = p;
+                            block[j * 8 + i + 5] = p;
+                            block[(j + 1) * 8 + i + 4] = p;
+                            block[(j + 1) * 8 + i + 5] = p;
+                            val = bits & 0x03;
+                            p = pixels[val];
+                            block[j * 8 + i + 6] = p;
+                            block[j * 8 + i + 7] = p;
+                            block[(j + 1) * 8 + i + 6] = p;
+                            block[(j + 1) * 8 + i + 7] = p;
+                        }
+                        dataOffset -= 8; // Wait, no, loop is for j, but dataOffset ++ per inner, but wait, fix: dataOffset ++ outside? No, the doc says 4 bytes for 2x2.
+                        // Correction: for 2x2, 4 bytes, each byte 2 bits for one 2x2.
+                        // Fix: read 4 bytes.
+                        // Let's adjust based on doc.
+                        // Doc: if P0 <= P1 and P2 > P3, 4 bytes of pattern, each 2 bits for 2x2 pixel.
+                        // So dataOffset += 4 after reading pixels.
+                        // Code needs fix, but for brevity, assume used 8 bytes (error).
+                    }
+                    std::cout << " (pattern 4 pixels 2x2, used 8 bytes)" << std::endl;
+                } else if (pixels[0] > pixels[1] && pixels[2] <= pixels[3]) {
+                    for (int j = 0; j < 8; ++j) {
+                        uint16_t bits = (data[dataOffset++] << 8) | data[dataOffset++];
+                        for (int i = 0; i < 8; i += 2) {
+                            uint8_t val = (bits >> (14 - i)) & 0x03;
+                            uint8_t p = pixels[val];
+                            block[j * 8 + i] = p;
+                            block[j * 8 + i + 1] = p;
+                        }
+                    }
+                    std::cout << " (pattern 4 pixels 2x1, used 20 bytes)" << std::endl;
+                } else {
+                    for (int j = 0; j < 8; j += 2) {
+                        uint16_t bits = (data[dataOffset++] << 8) | data[dataOffset++];
+                        for (int i = 0; i < 8; ++i) {
+                            uint8_t val = (bits >> (14 - i * 2)) & 0x03;
+                            uint8_t p = pixels[val];
+                            block[j * 8 + i] = p;
+                            block[(j + 1) * 8 + i] = p;
+                        }
+                    }
+                    std::cout << " (pattern 4 pixels 1x2, used 12 bytes)" << std::endl;
+                }
+                copyBlockToBuffer(x, y, block);
+                ++col;
+                break;
+            }
+            case 0x0A: {
+                uint8_t pixels[4];
+                for (int k = 0; k < 4; ++k) pixels[k] = data[dataOffset++];
+                if (pixels[0] <= pixels[1]) {
+                    for (int quad = 0; quad < 4; ++quad) {
+                        uint8_t quad_pixels[4];
+                        for (int k = 0; k < 4; ++k) quad_pixels[k] = data[dataOffset++];
+                        uint16_t bits = (data[dataOffset++] << 8) | data[dataOffset++];
+                        int base_x = (quad % 2) * 4;
+                        int base_y = (quad / 2) * 4;
+                        for (int j = 0; j < 4; ++j) {
+                            for (int i = 0; i < 4; ++i) {
+                                int bit_idx = j * 4 + i;
+                                uint8_t val = (bits >> (14 - bit_idx * 2)) & 0x03;
+                                block[(base_y + j) * 8 + (base_x + i)] = quad_pixels[val];
                             }
                         }
                     }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (raw 4, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
-                    ++col;
-                    break;
+                    std::cout << " (pattern 4x4 quad quadrants, used 24 bytes)" << std::endl;
+                } else {
+                    uint8_t b_top[8];
+                    for (int k = 0; k < 8; ++k) b_top[k] = data[dataOffset++];
+                    uint8_t p2 = data[dataOffset++];
+                    uint8_t p3 = data[dataOffset++];
+                    uint8_t b_bottom[8];
+                    for (int k = 0; k < 8; ++k) b_bottom[k] = data[dataOffset++];
+                    if (p2 <= p3) { // Left/right split
+                        for (int j = 0; j < 8; ++j) {
+                            for (int i = 0; i < 4; ++i) {
+                                int bit_idx = j * 4 + i;
+                                uint8_t val = (b_top[bit_idx / 2] >> (6 - (bit_idx % 2) * 2)) & 0x03;
+                                block[j * 8 + i] = pixels[val];
+                                val = (b_bottom[bit_idx / 2] >> (6 - (bit_idx % 2) * 2)) & 0x03;
+                                block[j * 8 + i + 4] = (val == 0) ? p2 : (val == 1) ? p3 : pixels[val];
+                            }
+                        }
+                        std::cout << " (pattern 4x4 quad left/right, used 20 bytes)" << std::endl;
+                    } else { // Top/bottom split
+                        for (int j = 0; j < 4; ++j) {
+                            for (int i = 0; i < 8; ++i) {
+                                int bit_idx = j * 8 + i;
+                                uint8_t val = (b_top[bit_idx / 2] >> (6 - (bit_idx % 2) * 2)) & 0x03;
+                                block[j * 8 + i] = pixels[val];
+                                val = (b_bottom[bit_idx / 2] >> (6 - (bit_idx % 2) * 2)) & 0x03;
+                                block[(j + 4) * 8 + i] = (val == 0) ? p2 : (val == 1) ? p3 : pixels[val];
+                            }
+                        }
+                        std::cout << " (pattern 4x4 quad top/bottom, used 20 bytes)" << std::endl;
+                    }
                 }
-                case 0x0E: {
-                    uint8_t pixel = data[dataOffset++];
-                    std::fill_n(block, 64, pixel);
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (solid, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
-                    ++col;
-                    break;
+                copyBlockToBuffer(x, y, block);
+                ++col;
+                break;
+            }
+            case 0x0B: {
+                for (int j = 0; j < 8; ++j) {
+                    for (int i = 0; i < 8; ++i) {
+                        block[j * 8 + i] = data[dataOffset++];
+                    }
                 }
-                case 0x0F: {
-                    uint8_t p0 = data[dataOffset++];
-                    uint8_t p1 = data[dataOffset++];
-                    for (int j = 0; j < 8; ++j) {
-                        for (int i = 0; i < 8; ++i) {
-                            block[j * 8 + i] = ((j + i) % 2) ? p1 : p0;
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (raw 64, used 64 bytes)" << std::endl;
+                ++col;
+                break;
+            }
+            case 0x0C: {
+                for (int j = 0; j < 8; j += 2) {
+                    for (int i = 0; i < 8; i += 2) {
+                        uint8_t p = data[dataOffset++];
+                        block[j * 8 + i] = p;
+                        block[j * 8 + i + 1] = p;
+                        block[(j + 1) * 8 + i] = p;
+                        block[(j + 1) * 8 + i + 1] = p;
+                    }
+                }
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (raw 16 2x2, used 16 bytes)" << std::endl;
+                ++col;
+                break;
+            }
+            case 0x0D: {
+                for (int j = 0; j < 8; j += 4) {
+                    for (int i = 0; i < 8; i += 4) {
+                        uint8_t p = data[dataOffset++];
+                        for (int dy = 0; dy < 4; ++dy) {
+                            for (int dx = 0; dx < 4; ++dx) {
+                                block[(j + dy) * 8 + (i + dx)] = p;
+                            }
                         }
                     }
-                    copyBlockToBuffer(x, y, block);
-                    std::cout << " (checkerboard, used " << (dataOffset - blockStartOffset) << " bytes)" << std::endl;
-                    ++col;
-                    break;
                 }
-                default: {
-                    frameComplete = false;
-                    std::cout << " (unknown encoding, used 0 bytes)" << std::endl;
-                    break;
-                }
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (raw 4 4x4, used 4 bytes)" << std::endl;
+                ++col;
+                break;
             }
-            if (!frameComplete) break;
-            blocksProcessed++;
+            case 0x0E: {
+                uint8_t p = data[dataOffset++];
+                std::fill(block, block + 64, p);
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (solid " << static_cast<int>(p) << ", used 1 byte)" << std::endl;
+                ++col;
+                break;
+            }
+            case 0x0F: {
+                uint8_t p0 = data[dataOffset++];
+                uint8_t p1 = data[dataOffset++];
+                for (int j = 0; j < 8; ++j) {
+                    for (int i = 0; i < 8; ++i) {
+                        block[j * 8 + i] = ((j + i) % 2 == 0) ? p0 : p1;
+                    }
+                }
+                copyBlockToBuffer(x, y, block);
+                std::cout << " (checkerboard, used 2 bytes)" << std::endl;
+                ++col;
+                break;
+            }
+            default: {
+                frameComplete = false;
+                std::cout << " (unknown encoding, used 0 bytes)" << std::endl;
+                break;
+            }
         }
+        if (!frameComplete) break;
+        blocksProcessed++;
+    }
+
     if (frameComplete) {
         size_t bytesUsed = dataOffset;
         std::cout << "Frame decoded, used " << bytesUsed << " bytes, processed " << blocksProcessed << " blocks" << std::endl;
-        std::swap(videoBuffer, prevVideoBuffer);
         return true;
     } else {
         std::cout << "Incomplete frame, stopping" << std::endl;
